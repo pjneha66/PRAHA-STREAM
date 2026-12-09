@@ -218,7 +218,14 @@ object CsPluginManager {
             loadWith(com.lagradost.cloudstream3.CommonActivity.activity ?: throw e)
         }
 
-        CsLoadedPlugin(data.copy(version = manifest.version ?: data.version), manifest, instance, loader).also {
+        // Upstream's setPluginData(data.copy(version = version)): the manifest is what the
+        // extension actually contains, so a sideloaded (0) or stale record becomes real
+        // here, and update checks compare against the version that is on disk.
+        val corrected = (manifest.version ?: data.version).let { version ->
+            if (version == data.version) data else data.copy(version = version).also { record(it) }
+        }
+
+        CsLoadedPlugin(corrected, manifest, instance, loader).also {
             loaded[file.absolutePath] = it
             failures.remove(data.internalName)
             changed()

@@ -1,6 +1,6 @@
 import type { HikiTitle } from './services/hikariExtensions';
 import type { RuleScraperTitle } from './services/ruleScraper';
-export const APP_VERSION = '2.11.48';
+export const APP_VERSION = '2.11.49';
 
 export type MediaType = 'movie' | 'series';
 export type AppView = 'home' | 'anime' | 'sanka' | 'manga' | 'livetv' | 'audiobooks' | 'music' | 'video-downloads' | 'dubbing' | 'telegram' | 'books' | 'novels' | 'discover' | 'flow' | 'library' | 'explore' | 'collections' | 'cloudstream' | 'extensions' | 'calendar' | 'settings';

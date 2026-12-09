@@ -60,6 +60,8 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  /** Removing a repository uninstalls its extensions too, so it asks first. */
+  const [removeConfirm, setRemoveConfirm] = useState<string | null>(null);
 
   const [repositories, setRepositories] = useState<CloudStreamRepository[]>([]);
   const [plugins, setPlugins] = useState<CloudStreamPlugin[]>([]);
@@ -216,13 +218,14 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
   };
 
   const handleRemoveRepository = async (repo: CloudStreamRepository) => {
+    setRemoveConfirm(null);
     setBusy(`remove:${repo.url}`);
     try {
       await removeRepository(repo.url);
       // Re-adding the same URL later must not show this session's cached list.
       setRepoPlugins((current) => { const next = { ...current }; delete next[repo.url]; return next; });
       await reload();
-      notify(`${repo.name} removed. Installed extensions from it were kept.`);
+      notify(`${repo.name} removed. Its installed extensions were uninstalled too.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'The repository could not be removed.', 'error');
     } finally {
@@ -735,14 +738,34 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
                           <a className="icon-button" href={repo.url} target="_blank" rel="noreferrer" aria-label={`Open ${repo.name}`}><ExternalLink size={16} /></a>
                           <button
                             className="icon-button danger"
-                            onClick={() => handleRemoveRepository(repo)}
+                            onClick={() => {
+                              // With no extension from it installed there is nothing to warn about.
+                              if (list && installedHere === 0) { void handleRemoveRepository(repo); return; }
+                              setRemoveConfirm(removeConfirm === repo.url ? null : repo.url);
+                            }}
                             disabled={busy === `remove:${repo.url}`}
                             aria-label={`Remove ${repo.name}`}
+                            aria-expanded={removeConfirm === repo.url}
                           >
                             {busy === `remove:${repo.url}` ? <RefreshCw size={17} className="spin" /> : <Trash2 size={17} />}
                           </button>
                         </div>
                       </div>
+                      {removeConfirm === repo.url && (
+                        <div className="extension-confirm">
+                          <p>
+                            This also uninstalls
+                            {list && installedHere > 0
+                              ? ` ${installedHere} extension${installedHere === 1 ? '' : 's'} installed from it`
+                              : ' any extensions installed from it'}.
+                            You can add the repository again later.
+                          </p>
+                          <div className="extension-confirm-actions">
+                            <button className="button button-secondary" onClick={() => setRemoveConfirm(null)}>Cancel</button>
+                            <button className="button button-danger" onClick={() => void handleRemoveRepository(repo)}>Remove repository</button>
+                          </div>
+                        </div>
+                      )}
                       {isExpanded && (
                         <div className="scraper-list">
                           {!list && <div className="cloudstream-loading"><Loader2 size={16} className="spin" /> Reading repository…</div>}

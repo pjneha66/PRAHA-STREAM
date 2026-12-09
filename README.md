@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.48** · Android phone release: [v2.11.48](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.48)
+Current version: **2.11.49** · Android phone release: [v2.11.49](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.49)
 
-**What's new in 2.11.48** — Android tab switches and detail sheets no longer stall the WebView (live blur removed from sticky chrome, instant scroll on page changes), YouTube counts use thousands grouping with readable publish dates and the MeeTube extras are wired in, the hero copy is bottom-aligned on phones, overlays stack above the bottom nav again, and a phone UI pass adds 44dp touch targets, clean Live TV rails and tidier source filters.
+**What's new in 2.11.49** — CloudStream repositories behind Cloudflare install again (the request queue no longer deadlocks), installed extension versions now match the manifest on disk after a reload, and removing a repository asks first and says its extensions are uninstalled with it. Media3 playback adds a VOD disk cache, a 30-second rewind buffer and ±300 ms seek tolerance for smoother loading, with live streams left uncached.
 
 ---
 

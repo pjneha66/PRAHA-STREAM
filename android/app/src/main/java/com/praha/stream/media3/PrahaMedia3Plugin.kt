@@ -19,11 +19,17 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.cronet.CronetDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.praha.stream.dub.DubVoiceCut
@@ -40,6 +46,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import org.chromium.net.CronetEngine
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -55,7 +62,9 @@ import java.util.concurrent.Executors
  * overlay helper, neither of which exists here, and this host cannot compile
  * native code (see docs/NATIVE-BUILD-CONSTRAINTS.md). What is kept is the part
  * that matters for compatibility: Cronet for the header-protected CDNs, the
- * track-override plumbing, and a generous load control for torrent read-ahead.
+ * track-override plumbing, a generous load control for torrent read-ahead, and
+ * upstream's load path for smooth on-demand playback — a disk cache, a retained
+ * 30 s back buffer and a ±300 ms seek tolerance.
  *
  * Subtitle rendering uses Media3's own `SubtitleView`, so SRT/VTT and plain SSA
  * render fine but ASS positioning and typesetting do not. That is acceptable
@@ -72,6 +81,7 @@ class PrahaMedia3Plugin : Plugin() {
     private var surfaceView: SurfaceView? = null
     private var subtitleView: SubtitleView? = null
     private var cronetEngine: CronetEngine? = null
+    private var mediaCache: SimpleCache? = null
 
     /** Cronet does its own threading; one small executor keeps callbacks off the UI thread. */
     private val cronetExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -167,6 +177,9 @@ class PrahaMedia3Plugin : Plugin() {
                 750,      // initial playback and user-initiated seeks
                 2_500,    // recovery from a rebuffer
             )
+            // Upstream keeps 30 s behind the playhead: seeking back within that
+            // window is served from memory instead of a fresh network request.
+            .setBackBuffer(30_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -251,6 +264,12 @@ class PrahaMedia3Plugin : Plugin() {
             // Already released.
         }
         player = null
+        try {
+            mediaCache?.release()
+        } catch (_: Throwable) {
+            // Already released.
+        }
+        mediaCache = null
         try {
             cronetEngine?.shutdown()
         } catch (_: Throwable) {
@@ -429,9 +448,14 @@ class PrahaMedia3Plugin : Plugin() {
                         .setConnectionTimeoutMs(15_000)
                         .setReadTimeoutMs(20_000)
                 }
-                val chosen: androidx.media3.datasource.DataSource.Factory =
-                    (cronetFactory ?: httpFactory)
-                val dataSource = DefaultDataSource.Factory(context, chosen)
+                val chosen: DataSource.Factory = (cronetFactory ?: httpFactory)
+                val upstream = DefaultDataSource.Factory(context, chosen)
+                // Upstream's online player reads through a disk cache (SimpleCache
+                // + CacheDataSource). Re-opening, seeking within watched material
+                // and short reconnect gaps then come off disk instead of the CDN.
+                // Live is excluded: its window slides, so writing it churns the
+                // cache without ever being read back.
+                val dataSource = if (isLive) upstream else cachedDataSource(upstream)
 
                 val builder = MediaItem.Builder().setUri(url)
                 resolveMimeType(mimeType, url)?.let { builder.setMimeType(it) }
@@ -447,10 +471,13 @@ class PrahaMedia3Plugin : Plugin() {
                 else exo.setMediaSource(source)
                 exo.playWhenReady = autoPlay
 
-                if (isLive) {
-                    // Live wants to sit at the edge and never buffer far behind.
-                    exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
-                }
+                // Upstream seeks with ±300 ms tolerance: the player jumps to the
+                // nearest position it can decode without a fresh fetch instead of
+                // demanding an exact frame. Live sits at the edge instead.
+                exo.setSeekParameters(
+                    if (isLive) SeekParameters.CLOSEST_SYNC
+                    else SeekParameters(VOD_SEEK_TOLERANCE_US, VOD_SEEK_TOLERANCE_US)
+                )
 
                 exo.prepare()
                 bindSurface()
@@ -459,6 +486,27 @@ class PrahaMedia3Plugin : Plugin() {
                 call.reject("Media3 could not load the stream: ${e.message}")
             }
         }
+    }
+
+    /**
+     * VOD reads through one LRU disk cache. A cache that cannot be opened (a
+     * stale instance still holds the folder) degrades to plain network playback
+     * rather than failing the stream; corrupt entries never fail a load either.
+     */
+    private fun cachedDataSource(base: DataSource.Factory): DataSource.Factory {
+        val cache = mediaCache ?: runCatching {
+            SimpleCache(
+                File(context.cacheDir, "media3-cache"),
+                LeastRecentlyUsedCacheEvictor(CACHE_MAX_BYTES),
+                StandaloneDatabaseProvider(context),
+            )
+        }.onFailure { android.util.Log.w("media3", "Media cache unavailable: $it") }.getOrNull()
+            ?: return base
+        mediaCache = cache
+        return CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(base)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
     /**
@@ -798,5 +846,11 @@ class PrahaMedia3Plugin : Plugin() {
         const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+
+        /** Video segments kept on disk, least recently used first out. */
+        const val CACHE_MAX_BYTES = 512L * 1024 * 1024
+
+        /** Upstream's SeekParameters tolerance (300 ms) for on-demand playback. */
+        const val VOD_SEEK_TOLERANCE_US = 300_000L
     }
 }

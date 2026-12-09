@@ -522,6 +522,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .extension-details > div { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }
 .extension-details > div span { padding: 4px 7px; border-radius: 5px; background: var(--surface-2); color: var(--muted); font-size: 7px; }
 .repository-card .extension-card-main { border-bottom: 1px solid var(--line); }
+.extension-confirm { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 12px 18px; border-top: 1px solid rgba(255,124,130,.22); background: rgba(255,124,130,.05); }
+.extension-confirm p { flex: 1 1 220px; margin: 0; color: var(--muted); font-size: 9px; line-height: 1.55; }
+.extension-confirm-actions { display: flex; gap: 8px; }
+.extension-confirm .button { min-height: 38px; padding: 0 14px; font-size: 9px; }
+.extension-confirm .button-danger { border: 1px solid rgba(255,124,130,.4); background: rgba(255,124,130,.1); color: var(--danger); }
+.extension-confirm .button-danger:hover { background: rgba(255,124,130,.18); }
 .scraper-list { padding: 0 18px 8px 77px; }
 .scraper-hint { margin: 8px 0 2px; color: var(--muted-2); font-size: 8px; line-height: 1.5; }
 .scraper-row { display: flex; align-items: center; gap: 10px; min-height: 60px; border-bottom: 1px solid rgba(255,255,255,.045); }
