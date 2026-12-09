@@ -267,6 +267,24 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
     toast.show(`${channel.name}: ${result.ok ? 'alive' : 'offline'} (${result.latencyMs} ms)`);
   }, [toast]);
 
+  /* ── Escape ───────────────────────────────────────────────────────────── */
+
+  // The sheet and the portal/playlist dialogs only closed through their own
+  // buttons; with a hardware keyboard there was no Escape path at all.
+  // Dialogs sit above the sheet, so they are closed first.
+  useEffect(() => {
+    if (!sheet && !portalDialog && !playlistDialog) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (portalDialog) setPortalDialog(null);
+      else if (playlistDialog) setPlaylistDialog(null);
+      else setSheet(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheet, portalDialog, playlistDialog]);
+
   /* ── the action sheet ─────────────────────────────────────────────────── */
 
   const openExternally = useCallback((channel: M3uChannel) => {
@@ -898,7 +916,7 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
                 </button>
               ))
             : null}
-          <button onClick={() => setSheet(null)}>Close</button>
+          <button data-android-back onClick={() => setSheet(null)}>Close</button>
         </div>
       ) : null}
 

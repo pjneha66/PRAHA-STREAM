@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight, ChevronDown, CircleAlert, ExternalLink, Globe, LoaderCircle, Play,
   RefreshCw, Settings2, ShieldCheck, Sparkles, Trash2, X,
@@ -75,7 +75,6 @@ const EmbedModal: React.FC<EmbedModalProps> = ({ media, initialSeason = 1, initi
   const [name, setName] = useState('');
   const [movie, setMovie] = useState('');
   const [series, setSeries] = useState('');
-  const embedSites = useRef<HTMLElement>(null);
   const [openingProvider, setOpeningProvider] = useState('');
   const [query, setQuery] = useState('');
 
@@ -286,8 +285,6 @@ const EmbedModal: React.FC<EmbedModalProps> = ({ media, initialSeason = 1, initi
             <span>{media.type === 'movie' ? 'Movie' : 'Series'}</span>
           </div>
         </div>
-        {!frame && <button type="button" className="button button-secondary button-small embed-jump"
-          onClick={() => embedSites.current?.scrollIntoView({ block: 'start' })}>Embed sites</button>}
         <button className="modal-close" onClick={onClose} aria-label="Close sources"><X size={20} /></button>
       </header>
 
@@ -326,29 +323,43 @@ const EmbedModal: React.FC<EmbedModalProps> = ({ media, initialSeason = 1, initi
 
         <div className="embed-body">
           {/* Direct results first: they play in the real player, so they beat any
-              iframe. The count is in the heading so the answer to "is there
-              anything here?" is readable without scrolling. */}
-          <section className="embed-block" aria-label="Direct sources">
-            <div className="embed-block-head">
-              <div className="embed-block-title">
-                <span className="embed-block-icon direct"><Sparkles size={16} /></span>
-                <div>
-                  <h3>Direct sources <span className={`embed-block-count ${directCount ? 'ok' : ''}`}>{directCount}</span></h3>
-                  <p>Play in PRAHA’s video player.</p>
-                </div>
+              iframe. With nothing direct, the section collapses to one strip so
+              the only actionable list (embed sites) is visible without scrolling. */}
+          {directCount === 0 ? (
+            <section className="embed-direct-strip" aria-label="Direct sources">
+              <span className="embed-block-icon direct"><Sparkles size={16} /></span>
+              <div className="embed-direct-strip-copy">
+                <strong>Direct sources</strong>
+                <small>{vyseLoading ? 'Searching direct streams…' : `No direct streams found${vyseFailures ? ` · ${vyseFailures} source${vyseFailures === 1 ? '' : 's'} failed` : ''}`}</small>
               </div>
-              {!vyseLoading && <button type="button" className="button button-secondary button-small" onClick={() => setVyseKey((key) => key + 1)} disabled={vyseLoading} aria-label="Search the sources again">
-                <RefreshCw size={14} /> Retry
-              </button>}
-            </div>
+              {vyseLoading
+                ? <LoaderCircle size={17} className="spin" aria-hidden />
+                : <button type="button" className="button button-secondary button-small" onClick={() => setVyseKey((key) => key + 1)} aria-label="Search the sources again">
+                  <RefreshCw size={14} /> Retry
+                </button>}
+            </section>
+          ) : (
+            <section className="embed-block" aria-label="Direct sources">
+              <div className="embed-block-head">
+                <div className="embed-block-title">
+                  <span className="embed-block-icon direct"><Sparkles size={16} /></span>
+                  <div>
+                    <h3>Direct sources <span className="embed-block-count ok">{directCount}</span></h3>
+                    <p>Play in PRAHA’s video player.</p>
+                  </div>
+                </div>
+                {!vyseLoading && <button type="button" className="button button-secondary button-small" onClick={() => setVyseKey((key) => key + 1)} disabled={vyseLoading} aria-label="Search the sources again">
+                  <RefreshCw size={14} /> Retry
+                </button>}
+              </div>
 
-            {vyseLoading && <p className="embed-status"><LoaderCircle size={15} className="spin" /> Checking sources…</p>}
-            {!vyseLoading && directCount === 0 && <p className="embed-status">Nothing direct{vyseFailures ? ` · ${vyseFailures} sources failed` : ''}. Use an embed site below.</p>}
+              {vyseLoading && <p className="embed-status"><LoaderCircle size={15} className="spin" /> Checking sources…</p>}
 
-            {directCount > 0 && sourceGroups(false)}
-          </section>
+              {sourceGroups(false)}
+            </section>
+          )}
 
-          <section className="embed-block embed-sites" aria-label="Embed sites" ref={embedSites}>
+          <section className="embed-block embed-sites" aria-label="Embed sites">
             <div className="embed-block-head">
               <div className="embed-block-title">
                 <span className="embed-block-icon fallback"><Globe size={16} /></span>
@@ -418,7 +429,10 @@ const EmbedModal: React.FC<EmbedModalProps> = ({ media, initialSeason = 1, initi
             <details className="embed-add"><summary><ChevronDown size={14} /> Add your own player</summary><p>Use HTTPS templates with {'{id}'}, {'{tmdb}'} or {'{imdb}'}. TV also requires {'{season}'} and {'{episode}'}. Templates are stored on this device.</p><form onSubmit={add}><label>Name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Provider name" /></label><label>Movie template<input required value={movie} onChange={(e) => setMovie(e.target.value)} placeholder="https://example.com/movie/{tmdb}" /></label><label>Series template<input required value={series} onChange={(e) => setSeries(e.target.value)} placeholder="https://example.com/tv/{tmdb}/{season}/{episode}" /></label><button className="button button-secondary button-small">Add player</button></form></details>
           </div>
 
-          <p className="embed-warning"><ShieldCheck size={13} /> Embed sites may show ads or track visits. The protected Android player blocks known ad/tracker hosts and pop-ups, but is not uBlock Origin and cannot block every ad. Browser mode is unfiltered. On the web the sandbox blocks pop-ups but does not filter network ads. Availability, legality, and compatibility are not verified. Only use sites and content you are authorized to access. {isAndroidApp() ? 'Protected player runs separately from the app bridge. Some sites may not play.' : 'In-app embeds are restricted and may not work; you can open them in your browser instead.'}</p>
+          <details className="embed-warning-details">
+            <summary><ShieldCheck size={13} /> About embed sites</summary>
+            <p>Embed sites may show ads or track visits. The protected Android player blocks known ad/tracker hosts and pop-ups, but is not uBlock Origin and cannot block every ad. Browser mode is unfiltered. On the web the sandbox blocks pop-ups but does not filter network ads. Availability, legality, and compatibility are not verified. Only use sites and content you are authorized to access. {isAndroidApp() ? 'Protected player runs separately from the app bridge. Some sites may not play.' : 'In-app embeds are restricted and may not work; you can open them in your browser instead.'}</p>
+          </details>
 
           <p className="embed-directory">More sites: <a href="https://rentry.co/onbksdgu" target="_blank" rel="noopener noreferrer">open the provider directory <ExternalLink size={12} /></a>. Not every site supports these templates.</p>
         </div>

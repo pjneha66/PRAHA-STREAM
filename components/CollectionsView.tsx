@@ -34,7 +34,11 @@ export default function CollectionsView({ tmdbReady, watchlist, onSelect, onTogg
   const [detailStatus, setDetailStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
-    if (!search.query || !tmdbReady || filter === 'universe') return;
+    if (!search.query || !tmdbReady || filter === 'universe') {
+      // A request cancelled by switching filters must not leave the spinner on.
+      setSearching(false);
+      return;
+    }
     let active = true;
     setSearching(true);
     setSearchError('');

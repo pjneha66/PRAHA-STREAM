@@ -43,12 +43,17 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
     return () => { active = false; };
   }, []);
 
-  const performSearch = async (searchTerm: string) => {
+  const performSearch = async (searchTerm: string, force = false) => {
     const trimmed = searchTerm.trim();
     if (!trimmed) {
       setSearchResults(null);
+      setError('');
       return;
     }
+    // Enter can submit the form while the button is disabled; one request at a
+    // time is enough. This guard lives here because the form is not the only
+    // caller — chips and deep links pass `force` and must always run.
+    if (loading && !force) return;
     const currentId = ++searchIdRef.current;
     setLoading(true);
     setError('');
@@ -60,10 +65,22 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
         setError(`No music results found for "${trimmed}". Try another title or artist.`);
       }
     } catch {
-      if (searchIdRef.current === currentId) setError('Failed to search the music catalog.');
+      if (searchIdRef.current === currentId) {
+        setSearchResults(null);
+        setError('Failed to search the music catalog.');
+      }
     } finally {
       if (searchIdRef.current === currentId) setLoading(false);
     }
+  };
+
+  /** Clears the box, drops any in-flight search and hides its error. */
+  const clearSearch = () => {
+    searchIdRef.current += 1;
+    setQuery('');
+    setSearchResults(null);
+    setError('');
+    setLoading(false);
   };
 
   // Universal-search deep link: a query issued in Discover lands here pre-filled.
@@ -73,10 +90,16 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
     if (!term || appliedPrefillRef.current === term) return;
     appliedPrefillRef.current = term;
     setQuery(term);
-    void performSearch(term);
+    void performSearch(term, true);
   }, [prefillQuery]);
 
   const playTrack = (track: MusicTrack, contextQueue: MusicTrack[]) => {
+    // The current row is a play/pause control: re-opening it used to restart
+    // the song from zero and re-resolve the stream.
+    if (player.currentTrack?.id === track.id) {
+      player.togglePlay();
+      return;
+    }
     player.playTrack(track, contextQueue);
   };
 
@@ -88,7 +111,7 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
     return (
       <div className={`music-row ${current ? 'active' : ''}`}>
         {showIndex && <span className="music-row-index">{index !== undefined ? index + 1 : ''}</span>}
-        <button type="button" className="music-row-main" onClick={() => playTrack(track, contextQueue)} aria-label={`Play ${track.title}`}>
+        <button type="button" className="music-row-main" onClick={() => playTrack(track, contextQueue)} aria-label={current && player.isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}>
           <span className="music-row-art">
             {track.coverUrl ? <img src={track.coverUrl} alt="" loading="lazy" /> : <Disc3 size={18} />}
             <span className="music-row-hover-icon">{current && player.isPlaying ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}</span>
@@ -115,6 +138,7 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
           className="music-row-queue"
           onClick={() => setPlaylistMenuFor(playlistMenuFor?.id === track.id ? null : track)}
           aria-label={`Save ${track.title} to playlist`}
+          aria-expanded={playlistMenuFor?.id === track.id}
         >
           <ListPlus size={15} />
         </button>
@@ -168,7 +192,7 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
     <button
       type="button"
       className="music-artist-card"
-      onClick={() => { setQuery(name); void performSearch(name); }}
+      onClick={() => { setQuery(name); void performSearch(name, true); }}
       aria-label={`Search ${name}`}
     >
       <span className="music-artist-art">
@@ -219,7 +243,7 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
             aria-label="Search music"
           />
           {query && (
-            <button type="button" className="search-clear" aria-label="Clear music search" onClick={() => { setQuery(''); setSearchResults(null); }}>
+            <button type="button" className="search-clear" aria-label="Clear music search" onClick={clearSearch}>
               ×
             </button>
           )}
@@ -233,7 +257,8 @@ const MusicView: React.FC<{ prefillQuery?: string }> = ({ prefillQuery }) => {
             key={genre}
             type="button"
             className={`music-genre-chip ${query === genre && searchResults ? 'active' : ''}`}
-            onClick={() => { setQuery(genre); void performSearch(genre); }}
+            aria-pressed={query === genre && Boolean(searchResults)}
+            onClick={() => { setQuery(genre); void performSearch(genre, true); }}
           >
             {genre}
           </button>

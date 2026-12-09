@@ -366,6 +366,7 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
     onSettingsChange,
     // The hook has no toast of its own; the OSD is the player's own notice.
     onEngineFallback: (message) => flash(message),
+    onNotice: flash,
   });
   const {
     videoRef, ready, waiting, playing, currentTime, duration, buffered, volume, muted, rate,
@@ -589,6 +590,23 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  // Android's hardware back is a separate event from Escape, and without a
+  // handler here it reached App's chain and closed the whole player — skipping
+  // the audio dialog, the menu and fullscreen. Same layering, same order.
+  useEffect(() => {
+    const onHardwareBack = (event: Event) => {
+      const state = keyboardStateRef.current;
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.audioSubDialogOpen) { state.setAudioSubDialogOpen(false); return; }
+      if (state.menu) { state.setMenu(null); return; }
+      if (document.fullscreenElement) { document.exitFullscreen().catch(() => undefined); return; }
+      state.onRequestClose();
+    };
+    window.addEventListener('praha:hardware-back', onHardwareBack, true);
+    return () => window.removeEventListener('praha:hardware-back', onHardwareBack, true);
+  }, []);
+
   const ratioFromEvent = (clientX: number) => {
     const bar = seekRef.current;
     if (!bar) return 0;
@@ -702,7 +720,15 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
     const previousTap = lastTapRef.current;
     const isDoubleTap = Boolean(previousTap && previousTap.zone === tap.zone && tap.time - previousTap.time < 300);
     lastTapRef.current = isDoubleTap ? null : tap;
-    if (tap.zone === 'center') { wakeControls(); return; }
+    if (tap.zone === 'center') {
+      // The help card promises double-tap center → play/pause; a single tap
+      // only brings the controls back.
+      if (isDoubleTap) {
+        engine.toggle();
+        flash(engine.playing ? 'Pause' : 'Play');
+      } else wakeControls();
+      return;
+    }
     if (!isDoubleTap) { wakeControls(); return; }
     // Accumulating double-tap seek (port of Nuvio): rapid taps chain
     // 10s → 20s → 30s… each tap applies one step from the current position
@@ -804,6 +830,10 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
+      // The OS cancels a touch (a notification shade pull, a system gesture)
+      // without a touchend; without this the 2x-hold speed boost and the
+      // gesture HUD stayed stuck after that.
+      onTouchCancel={onTouchEnd}
     >
       <input
         ref={fileInputRef}

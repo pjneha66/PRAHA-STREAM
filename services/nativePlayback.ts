@@ -101,6 +101,8 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
   let guardAttempt = 0;
   let guardDeadline = Date.now() + START_GUARD_MS;
   let liveStallTicks = 0;
+  /** The viewer paused (not merely buffering) — a stalled clock is expected. */
+  let paused = false;
 
   const rearm = () => {
     guardAttempt += 1;
@@ -119,6 +121,11 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
     unsubscribers = [
       handle.onState((state) => {
         if (stopped) return;
+        paused = state.paused && !state.buffering;
+        // A source that has opened and reports a duration has produced output,
+        // even while paused — without this an autoplay-off start never cleared
+        // the start guard and was reported as "did not start" 24 s later.
+        if (state.duration > 0) sawOutput = true;
         // Live HLS positions are relative to a sliding window and can move
         // backwards when the playlist rolls forward, even while video plays.
         if (Math.abs(state.currentTime - lastPosition) > 0.05) liveStallTicks = 0;
@@ -200,6 +207,10 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
     }
     // Output has been produced: only live streams get the freeze watchdog.
     if (!isLive) return;
+    // A paused or backgrounded channel is not a frozen one — the clock stands
+    // still on purpose there, and the old unconditional tick count reloaded
+    // (and then dropped) a channel the viewer had simply paused.
+    if (paused || document.hidden) { liveStallTicks = 0; return; }
     liveStallTicks += 1;
     if (liveStallTicks < LIVE_STALL_TICKS) return;
     liveStallTicks = 0;

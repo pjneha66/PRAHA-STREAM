@@ -49,7 +49,7 @@ export function youtubeStream(
   return {
     id: `youtube:${video.id}`,
     title: video.title,
-    sourceName: 'YouTube · Flow',
+    sourceName: 'YouTube · MeeTube',
     sourceType: 'nuvio',
     provider: 'flow',
     format: media?.url ? (media.format === 'audio' ? 'audio' : 'mp4') : 'youtube',
@@ -61,7 +61,7 @@ export function youtubeStream(
   };
 }
 
-export { DEFAULT_MIRRORS, MIRROR_STORAGE_KEY, normalizeMirrorUrl, readMirrors, isMusicVideo } from './youtubeMirror';
+export { DEFAULT_MIRRORS, MIRROR_STORAGE_KEY, normalizeMirrorUrl, readMirrors, isMusicVideo, durationSeconds } from './youtubeMirror';
 export { lastProbeLog, describeFailure, probeMirrors, resetDirectState, type SourceProbe } from './youtubeMirror';
 
 /**

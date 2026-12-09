@@ -100,7 +100,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   compactCards: false,
   reduceMotion: false,
   preferredLanguage: 'en',
-  accent: 'gold',
+  accent: 'graphite',
   tmdbApiKey: '',
   tmdbEnrichment: { enabled: true, trailers: true, artwork: true, basicInfo: true, details: true, credits: true, episodes: true, seasonPosters: true, recommendations: true },
   imdx: DEFAULT_IMDX_SETTINGS,

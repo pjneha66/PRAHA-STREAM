@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown, Disc3, ListMusic, LoaderCircle, Mic2, Music2, Pause, Play,
@@ -17,7 +17,16 @@ const NowPlayingSheet: React.FC = () => {
   const { currentTime, duration, activeLyric } = useMusicPosition();
   const [tab, setTab] = useState<'player' | 'lyrics' | 'queue'>('player');
   const [playlistName, setPlaylistName] = useState('');
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
   const { currentTrack } = player;
+
+  // Keep the sung line centred while the sheet is open on the lyrics tab.
+  useEffect(() => {
+    if (tab !== 'lyrics' || activeLyric < 0) return;
+    const target = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyric="${activeLyric}"]`);
+    target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [activeLyric, tab]);
+
   if (!player.sheetOpen || !currentTrack) return null;
 
   return createPortal(
@@ -120,11 +129,12 @@ const NowPlayingSheet: React.FC = () => {
         )}
 
         {tab === 'lyrics' && (
-          <div className="music-lyrics-view">
+          <div className="music-lyrics-view" ref={lyricsRef}>
             {player.lyrics?.length ? player.lyrics.map((line, index) => (
               <button
                 key={`${line.time}-${index}`}
                 type="button"
+                data-lyric={index}
                 className={`music-lyric-line ${index === activeLyric ? 'active' : ''}`}
                 onClick={() => player.seek(line.time)}
               >

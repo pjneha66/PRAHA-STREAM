@@ -1,9 +1,9 @@
 import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell, BellRing, Captions, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink,
-  Film, Gauge, Globe, Heart, Languages, ListMusic, LoaderCircle, Maximize2, Music, Play, Plus, Radio,
-  RefreshCw, Search, Settings, Share2, SkipBack, SkipForward, Sparkles, ThumbsDown, ThumbsUp,
-  Trash2, TrendingUp, UserCircle2, Video, X,
+  Film, Gauge, Globe, Languages, ListMusic, LoaderCircle, Music, Play, Plus, Radio,
+  RefreshCw, Scissors, Search, Settings, Share2, SkipForward, Sparkles, ThumbsDown, ThumbsUp,
+  Trash2, UserCircle2, Video, X,
 } from 'lucide-react';
 import './flow-redesign.css';
 import { usePersistentState } from '../hooks/usePersistentState';
@@ -14,22 +14,30 @@ import {
   type YtChannelFeed, type YtDetail, type YtHome, type YtSearchResult, type YtShelf, type YtVideo,
 } from '../services/youtubeService';
 import {
-  DEFAULT_MIRRORS, flowChannel, flowDetail, flowHome, flowHomeViaMirror, flowMusicHome, flowMusicSearch,
+  DEFAULT_MIRRORS, durationSeconds, flowChannel, flowDetail, flowHome, flowHomeViaMirror, flowMusicHome, flowMusicSearch,
   flowMusicViaMirror, flowSearch, isMusicVideo, lastProbeLog, normalizeMirrorUrl, probeMirrors,
   proxiedImage, resetDirectState, resetFlowCache, youtubeMedia, youtubeStream,
   type FlowVideoRef, type YtBackend,
 } from '../services/flowService';
+import {
+  SPONSOR_LABELS, activeLyricIndex, fetchDislikeStats, fetchLyrics, fetchSponsorSegments,
+  formatExtrasCount, sponsorSegmentAt,
+  type DislikeStats, type Lyrics, type SponsorSegment,
+} from '../services/youtubeExtras';
 
 /**
- * Flow tab — YouTube and YouTube Music inside PRAHA, modelled after
- * https://github.com/Flow-Tube/Flow. Two modes: an ordinary YouTube-style browse
- * view, and a YouTube Music view. Videos play direct, YouTube's embed is the
- * fallback, and subscriptions stay on the device.
+ * MeeTube tab — a port of https://github.com/yashoncode/meetube into PRAHA:
+ * YouTube videos and YouTube Music in one client, with MeeTube's liquid-glass
+ * look and MeeTune music mode (tap the logo to switch). Videos play direct,
+ * YouTube's embed is the fallback, SponsorBlock skips sponsors, Return YouTube
+ * Dislike brings dislikes back and LRCLIB supplies MeeTune's synced lyrics.
+ * Subscriptions stay on the device.
  */
 
 type FlowMode = 'youtube' | 'music';
 type FlowSection = 'home' | 'subscriptions' | 'search' | 'channel' | 'recent' | 'samples' | 'explore';
 type FlowVideo = FlowVideoRef;
+type SearchFilter = 'videos' | 'live' | 'shorts' | 'recent';
 
 interface FlowSubscription {
   id: string;
@@ -47,10 +55,16 @@ interface PlayerPrefs {
   noCookie: boolean;
   /** Direct player speed. */
   speed: number;
+  /** MeeTube's liquid-glass skin, or the flat YouTube mode. */
+  ui: 'glass' | 'youtube';
+  /** SponsorBlock: jump over submitted sponsor segments automatically. */
+  sponsorSkip: boolean;
+  /** Show LRCLIB lyrics in MeeTune. */
+  lyrics: boolean;
 }
 
-const FLOW_RELEASES = 'https://github.com/Flow-Tube/Flow/releases/latest';
-const FLOW_REPO = 'https://github.com/Flow-Tube/Flow';
+const MEETUBE_RELEASES = 'https://github.com/yashoncode/meetube/releases/latest';
+const MEETUBE_REPO = 'https://github.com/yashoncode/meetube';
 const SUBS_KEY = 'praha.v2.flow-subscriptions';
 const LEGACY_CHANNELS_KEY = 'praha.v2.flow-channels';
 const PREFS_KEY = 'praha.v2.flow-player-prefs';
@@ -64,6 +78,9 @@ const DEFAULT_PREFS: PlayerPrefs = {
   autoplayNext: true,
   noCookie: true,
   speed: 1,
+  ui: 'glass',
+  sponsorSkip: true,
+  lyrics: true,
 };
 
 const LANGUAGES: Array<{ id: string; label: string }> = [
@@ -105,6 +122,26 @@ export function formatClock(seconds: number): string {
 }
 
 const compactViews = (views?: string) => (views || '').replace(' views', '');
+
+const SEARCH_FILTERS: Array<[SearchFilter, string]> = [
+  ['videos', 'Videos'],
+  ['live', 'Live'],
+  ['shorts', 'Shorts'],
+  ['recent', 'Recently uploaded'],
+];
+
+/** MeeTube's one-tap search chips, applied to the fetched rows locally. */
+export function matchesSearchFilter(video: YtVideo, filter: SearchFilter): boolean {
+  if (filter === 'live') return Boolean(video.live);
+  if (filter === 'shorts') {
+    const seconds = durationSeconds(video.duration || '');
+    return seconds > 0 && seconds <= 60 && !video.live;
+  }
+  if (filter === 'recent') {
+    return /^(just now|\d+\s*(second|minute|hour)s?\s+ago|1\s+day\s+ago)$/i.test(video.published || '');
+  }
+  return !video.live;
+}
 
 /* ------------------------------------------------------------------ *
  * Cards
@@ -236,6 +273,16 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
   const [described, setDescribed] = useState(false);
   const [liked, setLiked] = useState<'up' | 'down' | null>(null);
 
+  /* MeeTube extras: dislikes, SponsorBlock and MeeTune lyrics */
+  const [dislikes, setDislikes] = useState<DislikeStats | null>(null);
+  const [segments, setSegments] = useState<SponsorSegment[]>([]);
+  const [activeSegment, setActiveSegment] = useState<SponsorSegment | null>(null);
+  const [skipNotice, setSkipNotice] = useState('');
+  const [lyrics, setLyrics] = useState<Lyrics | null>(null);
+  const [lyricsState, setLyricsState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [lyricIndex, setLyricIndex] = useState(-1);
+  const [searchFilter, setSearchFilter] = useState<SearchFilter>('videos');
+
   const [prefs, setPrefs] = usePersistentState<PlayerPrefs>(PREFS_KEY, DEFAULT_PREFS);
   const [mirrors, setMirrors] = usePersistentState<string[]>('praha.v2.flow-mirrors', DEFAULT_MIRRORS);
   const [mirrorDraft, setMirrorDraft] = useState('');
@@ -251,6 +298,8 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
   // never overwrite a newer selection the user has since made.
   const feedSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
+  const skipTimerRef = useRef(0);
   const android = isAndroidApp();
 
   const isSubscribed = useCallback((id?: string) => Boolean(id && subs.some((entry) => entry.id === id)), [subs]);
@@ -330,7 +379,9 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
     (mode === 'music' ? flowMusicSearch(submitted) : flowSearch(submitted))
       .then(({ data, backend: source }) => {
         if (!active) return;
-        setResults(mode === 'music' ? { ...data, videos: data.videos.filter(isMusicVideo) } : { ...data, videos: data.videos.filter((video) => !video.live) });
+        // Live rows are kept so the search chips can offer them; the default
+        // "Videos" chip filters them out at render time.
+        setResults(mode === 'music' ? { ...data, videos: data.videos.filter(isMusicVideo) } : data);
         setBackend(source);
       })
       .catch((error: unknown) => {
@@ -381,9 +432,23 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
     setPlayerError('');
     setDescribed(false);
     setLiked(null);
+    setDislikes(null);
+    setSegments([]);
+    setActiveSegment(null);
+    setSkipNotice('');
+    setLyrics(null);
+    setLyricsState('idle');
+    setLyricIndex(-1);
     if (stub) {
       setRecent((current) => [stub, ...current.filter((entry) => entry.id !== stub.id)].slice(0, 12));
     }
+    // MeeTube extras load beside the video: neither can block the watch page.
+    void fetchDislikeStats(id)
+      .then((data) => { if (seq === detailSeqRef.current) setDislikes(data); })
+      .catch(() => {});
+    void fetchSponsorSegments(id)
+      .then((list) => { if (seq === detailSeqRef.current) setSegments(list); })
+      .catch(() => {});
     flowDetail(id)
       .then(({ data, backend: source }) => {
         if (seq !== detailSeqRef.current) return;
@@ -403,7 +468,43 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
     setDetailState('idle');
     setDetailError('');
     setPlayerError('');
+    setSegments([]);
+    setActiveSegment(null);
+    setSkipNotice('');
+    setLyrics(null);
+    setLyricsState('idle');
+    setLyricIndex(-1);
   };
+
+  useEffect(() => () => window.clearTimeout(skipTimerRef.current), []);
+
+  // Lyrics are fetched per track, only in MeeTune, and never block playback.
+  useEffect(() => {
+    if (mode !== 'music' || !detail || prefs.lyrics === false) {
+      setLyrics(null);
+      setLyricsState('idle');
+      setLyricIndex(-1);
+      return;
+    }
+    let active = true;
+    setLyricsState('loading');
+    setLyricIndex(-1);
+    fetchLyrics(detail.title, detail.channel)
+      .then((data) => {
+        if (!active) return;
+        setLyrics(data);
+        setLyricsState(data ? 'idle' : 'error');
+      })
+      .catch(() => { if (active) { setLyrics(null); setLyricsState('error'); } });
+    return () => { active = false; };
+  }, [detail, mode, prefs.lyrics]);
+
+  // Keep the sung line centred in the lyrics card.
+  useEffect(() => {
+    if (!lyrics?.synced || lyricIndex < 0) return;
+    const line = lyricsRef.current?.querySelector<HTMLElement>(`[data-line="${lyricIndex}"]`);
+    line?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [lyricIndex, lyrics]);
 
   /* ---------------- derived player state ---------------- */
   const qualities = useMemo(() => {
@@ -503,7 +604,16 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
     const cleaned = (override ?? term).trim();
     if (!cleaned) return;
     setSection('search');
+    setSearchFilter('videos');
     setSubmitted(cleaned);
+  };
+
+  const switchMode = (next: FlowMode) => {
+    setMode(next);
+    setSection('home');
+    setResults(null);
+    setSubmitted('');
+    setSearchFilter('videos');
   };
 
   const searchVideoId = () => {
@@ -563,6 +673,33 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
 
   const nextUp = detail?.related.slice(0, 14) ?? [];
 
+  const handleTimeUpdate = () => {
+    if (duplicateAudio) syncAudio();
+    const video = videoRef.current;
+    if (!video) return;
+    if (lyrics?.synced) setLyricIndex(activeLyricIndex(lyrics.lines, video.currentTime));
+    if (!segments.length) return;
+    const segment = sponsorSegmentAt(segments, video.currentTime) ?? null;
+    if (!segment) {
+      if (activeSegment) setActiveSegment(null);
+      return;
+    }
+    if (prefs.sponsorSkip !== false) {
+      if (segment.end - video.currentTime < 0.3) return;
+      video.currentTime = segment.end + 0.01;
+      setActiveSegment(null);
+      setSkipNotice(`Skipped ${SPONSOR_LABELS[segment.category] || 'segment'}`);
+      window.clearTimeout(skipTimerRef.current);
+      skipTimerRef.current = window.setTimeout(() => setSkipNotice(''), 2600);
+      return;
+    }
+    setActiveSegment((current) => (current && current.start === segment.start ? current : segment));
+  };
+
+  const visibleResults = results
+    ? results.videos.filter((video) => matchesSearchFilter(video, searchFilter))
+    : [];
+
   const musicMode = mode === 'music';
   const recentItems = musicMode ? recent.filter(isMusicVideo) : recent;
   const navItems: Array<{ id: FlowSection; label: string; icon: typeof Video }> = musicMode
@@ -607,8 +744,8 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
    * ------------------------------------------------------------------ */
   if (detailId) {
     return (
-      <div className={`standard-page flow-page yt-watch-page page-enter ${mode === 'music' ? 'music-mode' : ''}`}>
-        <button className="yt-back" onClick={closeWatch}><ChevronRight size={15} className="flip" /> Back to {mode === 'music' ? 'YouTube Music' : 'YouTube'}</button>
+      <div className={`standard-page flow-page yt-watch-page page-enter ${mode === 'music' ? 'music-mode' : ''} ${prefs.ui === 'youtube' ? 'yt-youtube-mode' : 'yt-glass'}`}>
+        <button className="yt-back" onClick={closeWatch}><ChevronRight size={15} className="flip" /> Back to {mode === 'music' ? 'MeeTune' : 'MeeTube'}</button>
 
         <div className="yt-watch-layout">
           <div className="yt-watch-main">
@@ -649,7 +786,7 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                       autoPlay
                       playsInline
                       preload="metadata"
-                      onTimeUpdate={() => { if (duplicateAudio) syncAudio(); }}
+                      onTimeUpdate={handleTimeUpdate}
                       onSeeking={() => { if (duplicateAudio) syncAudio(); }}
                       onPlay={() => { if (duplicateAudio) void audioRef.current?.play().catch(() => undefined); }}
                       onPause={() => audioRef.current?.pause()}
@@ -670,6 +807,19 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                     <button className="yt-btn primary" onClick={() => setPlayerMode('embed')}>Use the embed</button>
                   </div>
                 )
+              )}
+
+              {activeSegment && playerMode === 'stream' && (
+                <button
+                  type="button"
+                  className="yt-skip-chip"
+                  onClick={() => {
+                    if (videoRef.current) videoRef.current.currentTime = activeSegment.end + 0.01;
+                    setActiveSegment(null);
+                  }}
+                >
+                  <SkipForward size={13} /> Skip {SPONSOR_LABELS[activeSegment.category] || 'segment'}
+                </button>
               )}
 
               {prefs.captions && detail && playerMode === 'embed' && (
@@ -827,6 +977,40 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                         {prefs.autoplayNext ? 'On' : 'Off'}
                       </button>
                     </label>
+                    <label className="yt-menu-field">
+                      <span><Sparkles size={12} /> Interface</span>
+                      <select
+                        value={prefs.ui}
+                        onChange={(event) => setPrefs((current) => ({ ...current, ui: event.target.value as PlayerPrefs['ui'] }))}
+                      >
+                        <option value="glass">Liquid glass (MeeTube)</option>
+                        <option value="youtube">YouTube mode</option>
+                      </select>
+                    </label>
+                    <label className="yt-menu-field">
+                      <span><SkipForward size={12} /> Skip sponsors</span>
+                      <button
+                        className={`yt-switch ${prefs.sponsorSkip ? 'on' : ''}`}
+                        role="switch"
+                        aria-checked={prefs.sponsorSkip}
+                        onClick={() => setPrefs((current) => ({ ...current, sponsorSkip: !current.sponsorSkip }))}
+                      >
+                        <span />
+                        {prefs.sponsorSkip ? 'On' : 'Off'}
+                      </button>
+                    </label>
+                    <label className="yt-menu-field">
+                      <span><ListMusic size={12} /> MeeTune lyrics</span>
+                      <button
+                        className={`yt-switch ${prefs.lyrics ? 'on' : ''}`}
+                        role="switch"
+                        aria-checked={prefs.lyrics}
+                        onClick={() => setPrefs((current) => ({ ...current, lyrics: !current.lyrics }))}
+                      >
+                        <span />
+                        {prefs.lyrics ? 'On' : 'Off'}
+                      </button>
+                    </label>
                     <div className="yt-menu-foot">
                       <button onClick={() => { setPlayerMode('stream'); setSettingsOpen(false); }}><Play size={11} /> Direct player</button>
                       <button onClick={() => setEmbedReferrer('')}><X size={11} /> Clear embed referrer</button>
@@ -845,6 +1029,13 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                 <span>{playerError || (activeIsSilent ? 'This quality is video-only on this source.' : 'This stream is muted or silent.')}</span>
                 <button onClick={() => setPlayerMode('embed')}>Embed</button>
                 <button onClick={() => openSafeExternalUrl(youtubeWatchUrl(detail.id))}>YouTube</button>
+              </div>
+            )}
+
+            {skipNotice && (
+              <div className="yt-inline-warn yt-skip-notice" role="status">
+                <SkipForward size={14} />
+                <span>{skipNotice} · SponsorBlock</span>
               </div>
             )}
 
@@ -873,8 +1064,8 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                   <button className={liked === 'up' ? 'active' : ''} onClick={() => setLiked((current) => (current === 'up' ? null : 'up'))}>
                     <ThumbsUp size={14} /> {detail?.likes || 'Like'}
                   </button>
-                  <button className={liked === 'down' ? 'active' : ''} onClick={() => setLiked((current) => (current === 'down' ? null : 'down'))}>
-                    <ThumbsDown size={14} />
+                  <button className={liked === 'down' ? 'active' : ''} onClick={() => setLiked((current) => (current === 'down' ? null : 'down'))} aria-label={dislikes ? `${formatExtrasCount(dislikes.dislikes)} dislikes` : 'Dislike'}>
+                    <ThumbsDown size={14} /> {dislikes ? formatExtrasCount(dislikes.dislikes) : ''}
                   </button>
                   <button onClick={() => { if (detail) void shareVideo(detail.id); }}>
                     {copied ? <><Check size={14} /> Copied</> : <><Share2 size={14} /> Share</>}
@@ -933,8 +1124,40 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
             )}
           </div>
 
-          {/* right column: up next, YouTube style */}
+          {/* right column: MeeTune lyrics, then YouTube-style up next */}
           <aside className="yt-watch-side">
+            {musicMode && prefs.lyrics !== false && (
+              <div className="yt-lyrics">
+                <div className="yt-lyrics-head">
+                  <h2><ListMusic size={14} /> Lyrics</h2>
+                  <span>{lyrics?.synced ? 'synced · LRCLIB' : lyrics?.provider || ''}</span>
+                </div>
+                {lyricsState === 'loading' && <p className="yt-muted">Looking for lyrics…</p>}
+                {lyricsState === 'error' && <p className="yt-muted">No lyrics found for this track.</p>}
+                {lyrics && (
+                  <div className="yt-lyrics-body" ref={lyricsRef}>
+                    {lyrics.lines.map((line, index) => (
+                      <button
+                        key={`${line.time}-${index}`}
+                        type="button"
+                        data-line={index}
+                        className={`yt-lyric-line${lyrics.synced && index === lyricIndex ? ' active' : ''}`}
+                        onClick={() => {
+                          if (!lyrics.synced || !videoRef.current) return;
+                          videoRef.current.currentTime = line.time;
+                          setLyricIndex(index);
+                        }}
+                      >
+                        {line.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {lyrics?.synced && playerMode === 'embed' && (
+                  <p className="yt-muted">Switch to the direct player to follow the lyrics.</p>
+                )}
+              </div>
+            )}
             <div className="yt-side-head">
               <h2>Up next</h2>
               <button
@@ -981,19 +1204,27 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
   );
 
   return (
-    <div className={`flow-page yt-app page-enter ${mode === 'music' ? 'music-mode' : ''}`}>
+    <div className={`flow-page yt-app page-enter ${mode === 'music' ? 'music-mode' : ''} ${prefs.ui === 'youtube' ? 'yt-youtube-mode' : 'yt-glass'}`}>
       {/* Kept outside the settings drawer so radio audio survives closing it. */}
       <audio ref={radioRef} src={FLOW_RADIO.url} preload="none" />
-      {/* mode switch: YouTube / YouTube Music */}
+      {/* mode switch: tapping the logo flips between MeeTube and MeeTune */}
       <header className="yt-topbar">
         <div className="yt-brand">
-          <span className={`yt-logo ${mode === 'music' ? 'music' : ''}`}>
-            {mode === 'music' ? <Music size={16} /> : <Play size={15} fill="currentColor" />}
-          </span>
-          <div>
-            <strong>{mode === 'music' ? 'YouTube Music' : 'YouTube'}</strong>
-
-          </div>
+          <span className="yt-brand-glow" aria-hidden />
+          <button
+            type="button"
+            className="yt-brand-toggle"
+            onClick={() => switchMode(musicMode ? 'youtube' : 'music')}
+            aria-label={musicMode ? 'Switch to MeeTube videos' : 'Switch to MeeTune music'}
+          >
+            <span className={`yt-logo ${mode === 'music' ? 'music' : ''}`}>
+              {mode === 'music' ? <Music size={16} /> : <Play size={15} fill="currentColor" />}
+            </span>
+            <span className="yt-brand-copy">
+              <strong>{mode === 'music' ? 'MeeTune' : 'MeeTube'}</strong>
+              <small>{mode === 'music' ? 'music · PRAHA' : 'YouTube · PRAHA'}</small>
+            </span>
+          </button>
           <button type="button" className={`yt-connection ${backend ? 'connected' : ''}`} onClick={openMirrorSettings} aria-label="Choose a mirror">
             <span /> {backend === 'youtube' ? 'Direct' : backend === 'mirror' ? 'Mirror' : 'Sources'}
           </button>
@@ -1004,18 +1235,18 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
           <input
             value={term}
             onChange={(event) => setTerm(event.target.value)}
-            placeholder={mode === 'music' ? 'Songs, artists, albums, mixes…' : 'Search YouTube or paste a link…'}
-            aria-label={mode === 'music' ? 'Search music' : 'Search YouTube'}
+            placeholder={mode === 'music' ? 'Songs, artists, albums, mixes…' : 'Search MeeTube or paste a link…'}
+            aria-label={mode === 'music' ? 'Search MeeTune' : 'Search MeeTube'}
           />
           {term && <button type="button" className="yt-search-clear" onClick={() => { setTerm(''); setResults(null); setSubmitted(''); }} aria-label="Clear">×</button>}
           <button type="submit" className="yt-search-go" aria-label="Search"><Search size={14} /></button>
         </form>
 
-        <div className="yt-mode-switch" role="tablist" aria-label="Flow mode">
-          <button role="tab" aria-selected={mode === 'youtube'} className={mode === 'youtube' ? 'active' : ''} onClick={() => { setMode('youtube'); setSection('home'); setResults(null); setSubmitted(''); }}>
+        <div className="yt-mode-switch" role="tablist" aria-label="MeeTube mode">
+          <button role="tab" aria-selected={mode === 'youtube'} className={mode === 'youtube' ? 'active' : ''} onClick={() => switchMode('youtube')}>
             <Video size={13} /> Video
           </button>
-          <button role="tab" aria-selected={mode === 'music'} className={mode === 'music' ? 'active' : ''} onClick={() => { setMode('music'); setSection('home'); setResults(null); setSubmitted(''); }}>
+          <button role="tab" aria-selected={mode === 'music'} className={mode === 'music' ? 'active' : ''} onClick={() => switchMode('music')}>
             <Music size={13} /> Music
           </button>
           <button
@@ -1027,17 +1258,17 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
             <Settings size={15} />
           </button>
         </div>
-        <nav className="yt-mobile-sections" aria-label="Flow sections">
+        <nav className="yt-mobile-sections" aria-label="MeeTube sections">
           {musicMode ? sectionButtons : [...sectionButtons.slice(0, 2), showMirrorsButton, sectionButtons[2]]}
         </nav>
       </header>
 
       {/* mini settings drawer for the browse screen */}
       {settingsOpen && !detailId && (
-        <div className="yt-settings-sheet" role="region" aria-label="Flow settings">
+        <div className="yt-settings-sheet" role="region" aria-label="MeeTube settings">
           <div className="yt-settings-head">
-            <p className="yt-menu-title">Flow settings</p>
-            <button type="button" className="yt-btn" onClick={() => setSettingsOpen(false)} aria-label="Close Flow settings"><X size={16} /></button>
+            <p className="yt-menu-title">MeeTube settings</p>
+            <button type="button" className="yt-btn" onClick={() => setSettingsOpen(false)} aria-label="Close MeeTube settings"><X size={16} /></button>
           </div>
           <div className="yt-settings-grid">
             <label className="yt-menu-field">
@@ -1077,7 +1308,26 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
               </select>
             </label>
             <label className="yt-menu-field">
-              <span><Radio size={12} /> Flow radio</span>
+              <span><Sparkles size={12} /> Interface</span>
+              <select value={prefs.ui} onChange={(event) => setPrefs((current) => ({ ...current, ui: event.target.value as PlayerPrefs['ui'] }))}>
+                <option value="glass">Liquid glass (MeeTube)</option>
+                <option value="youtube">YouTube mode</option>
+              </select>
+            </label>
+            <label className="yt-menu-field">
+              <span><Scissors size={12} /> Skip sponsors</span>
+              <button className={`yt-switch ${prefs.sponsorSkip ? 'on' : ''}`} role="switch" aria-checked={prefs.sponsorSkip} onClick={() => setPrefs((current) => ({ ...current, sponsorSkip: !current.sponsorSkip }))}>
+                <span /> {prefs.sponsorSkip ? 'On' : 'Off'}
+              </button>
+            </label>
+            <label className="yt-menu-field">
+              <span><ListMusic size={12} /> MeeTune lyrics</span>
+              <button className={`yt-switch ${prefs.lyrics ? 'on' : ''}`} role="switch" aria-checked={prefs.lyrics} onClick={() => setPrefs((current) => ({ ...current, lyrics: !current.lyrics }))}>
+                <span /> {prefs.lyrics ? 'On' : 'Off'}
+              </button>
+            </label>
+            <label className="yt-menu-field">
+              <span><Radio size={12} /> MeeTube radio</span>
               <button className={`yt-switch ${radioPlaying ? 'on' : ''}`} role="switch" aria-checked={radioPlaying} onClick={() => setRadioPlaying((on) => !on)}>
                 <span /> {radioPlaying ? 'Playing' : 'Off'}
               </button>
@@ -1090,10 +1340,10 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
             </div>
           )}
           <div className="yt-settings-foot">
-            <a className="yt-btn" href={FLOW_RELEASES} target="_blank" rel="noreferrer noopener">Get Flow for Android <ExternalLink size={12} /></a>
-            <a className="yt-btn" href={FLOW_REPO} target="_blank" rel="noreferrer noopener">Source on GitHub</a>
+            <a className="yt-btn" href={MEETUBE_RELEASES} target="_blank" rel="noreferrer noopener">Get MeeTube for Android <ExternalLink size={12} /></a>
+            <a className="yt-btn" href={MEETUBE_REPO} target="_blank" rel="noreferrer noopener">MeeTube on GitHub</a>
             <button className="yt-btn" onClick={() => { setShowMirrors((open) => !open); }}>Mirrors</button>
-            {android && <button className="yt-btn" onClick={() => openSafeExternalUrl(FLOW_RELEASES)}>Flow app</button>}
+            {android && <button className="yt-btn" onClick={() => openSafeExternalUrl(MEETUBE_RELEASES)}>MeeTube app</button>}
           </div>
           {showMirrors && (
             <div className="yt-mirrors">
@@ -1136,7 +1386,7 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
 
       <div className="yt-body">
         {/* left rail */}
-        <nav className="yt-rail" aria-label="Flow sections">
+        <nav className="yt-rail" aria-label="MeeTube sections">
           {sectionButtons}
           {subs.length > 0 && (
             <>
@@ -1149,7 +1399,7 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
               ))}
             </>
           )}
-          <p className="yt-rail-label">More from Flow</p>
+          <p className="yt-rail-label">More from MeeTube</p>
           {showMirrorsButton}
         </nav>
 
@@ -1162,7 +1412,7 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                   <button key={chip} className="yt-chip" onClick={() => submitSearch(undefined, chip)}>{chip}</button>
                 ))}
               </div>
-              {homeState === 'loading' && <div className="yt-loading"><LoaderCircle size={18} className="spin" /> Loading YouTube…</div>}
+              {homeState === 'loading' && <div className="yt-loading"><LoaderCircle size={18} className="spin" /> Loading MeeTube…</div>}
               {homeState === 'error' && errorCard(homeError, retryFetch)}
               {homeState === 'ready' && home?.shelves.map((shelf) => (
                 <Shelf key={shelf.id} title={shelf.title} videos={shelf.videos} onOpen={openVideo} note={`${shelf.videos.length} videos`} />
@@ -1254,12 +1504,28 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                 </section>
               )}
 
+              {results && results.videos.length > 0 && mode === 'youtube' && (
+                <div className="yt-search-filters" role="tablist" aria-label="Filter results">
+                  {SEARCH_FILTERS.map(([id, label]) => (
+                    <button
+                      key={id}
+                      role="tab"
+                      aria-selected={searchFilter === id}
+                      className={`yt-chip ${searchFilter === id ? 'active' : ''}`}
+                      onClick={() => setSearchFilter(id)}
+                    >{label}</button>
+                  ))}
+                </div>
+              )}
+
               {results && results.videos.length > 0 && (
                 <section className="yt-shelf">
-                  <div className="yt-shelf-head"><h2>{results.videos.length} videos</h2></div>
-                  <div className="yt-grid">
-                    {results.videos.map((video) => <VideoCard key={video.id} video={video} onOpen={() => openVideo(video)} />)}
-                  </div>
+                  <div className="yt-shelf-head"><h2>{visibleResults.length} {visibleResults.length === 1 ? 'result' : 'results'}</h2></div>
+                  {visibleResults.length > 0
+                    ? <div className="yt-grid">
+                      {visibleResults.map((video) => <VideoCard key={video.id} video={video} onOpen={() => openVideo(video)} />)}
+                    </div>
+                    : <p className="yt-muted">No videos match this filter.</p>}
                 </section>
               )}
 

@@ -817,10 +817,38 @@ export async function nativeFetchBytes(
     return { ok: false, status: 429, bytes: null };
   }
 
-  // 1. CapacitorHttp. The Android plugin reads the raw stream and base64s it
+  // 1. Origin-gated bridge first: it runs on the OkHttp client the DNS
+  //    setting configures, so encrypted DNS covers binary fetches too. The
+  //    reply is base64 because the bridge envelope is JSON text.
+  if (bridgeRpcAvailable() && nativeUrl) {
+    const raw = await prahaRpc<string>(
+      'httpRequest',
+      [nativeUrl, 'GET', JSON.stringify(headers), '', timeoutMs, true],
+      timeoutMs + 5000,
+    ).catch(() => null);
+    if (raw !== null && raw !== undefined) {
+      let parsed: { ok?: boolean; status?: number; body?: string; encoding?: string; error?: string } | null = null;
+      try {
+        parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as typeof parsed;
+      } catch {
+        parsed = null;
+      }
+      if (parsed) {
+        if (parsed.error && !parsed.status) return { ok: false, status: 0, bytes: null };
+        const status = Number(parsed.status || 0);
+        if (status === 429) noteRateLimited(nativeUrl);
+        const ok = Boolean(parsed.ok ?? (status >= 200 && status < 300));
+        return { ok, status, bytes: ok && parsed.body ? base64ToBytes(parsed.body) : null };
+      }
+    }
+  }
+
+  // 2. CapacitorHttp. The Android plugin reads the raw stream and base64s it
   //    without consulting Content-Encoding, so gzip survives. Skipped on the
-  //    web, where it is only a fetch wrapper and CORS applies anyway.
-  if (Capacitor.isNativePlatform() && nativeUrl) {
+  //    web, where it is only a fetch wrapper and CORS applies anyway, and
+  //    under encrypted DNS, where the plugin would resolve through the system
+  //    resolver instead of the DoH client.
+  if (!nativeEncryptedDns && Capacitor.isNativePlatform() && nativeUrl) {
     try {
       const response = await CapacitorHttp.request({
         url: nativeUrl,
@@ -847,9 +875,11 @@ export async function nativeFetchBytes(
     }
   }
 
-  // 2. Browser fetch. Inside the APK this is still patched by CapacitorHttp;
-  //    on the web it works for CORS-permitting hosts (the catalog bucket
-  //    sends `Access-Control-Allow-Origin: *`).
+  // 3. Browser fetch. Inside the APK the WebView enforces CORS, so this is
+  //    not a valid fallback once encrypted DNS is on (same guard as the text
+  //    path). On the web it works for CORS-permitting hosts (the catalog
+  //    bucket sends `Access-Control-Allow-Origin: *`).
+  if (nativeEncryptedDns) return { ok: false, status: 0, bytes: null };
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {

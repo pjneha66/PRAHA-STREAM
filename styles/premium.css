@@ -1,0 +1,383 @@
+/* Premium layer: loaded last, refines the whole app with the same language
+   as the profile gate — ambient accent glow, squircle cards, pill controls,
+   glass layers and larger, tighter type. Theme tokens only. */
+
+/* ---------- Ambient page glow ---------- */
+
+.standard-page {
+  position: relative;
+  isolation: isolate;
+}
+
+.standard-page::before {
+  content: '';
+  position: absolute;
+  inset: -40px 0 auto;
+  height: 460px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(880px 380px at 24% -8%, rgba(var(--accent-rgb), .07), transparent 62%),
+    radial-gradient(680px 320px at 88% 0%, rgba(var(--accent-rgb), .035), transparent 60%);
+}
+
+/* ---------- Glass chrome ---------- */
+
+.topbar {
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid var(--line);
+}
+
+.sidebar {
+  background: linear-gradient(180deg, var(--bg-soft) 0%, var(--bg) 100%);
+  border-right: 1px solid var(--line);
+}
+
+/* ---------- Typography ---------- */
+
+.page-heading h1 {
+  letter-spacing: -.035em;
+  background: linear-gradient(180deg, var(--text) 62%, color-mix(in srgb, var(--text) 76%, transparent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.page-kicker {
+  font-weight: 700;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+}
+
+.section-heading h2 {
+  letter-spacing: -.02em;
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  border-radius: 999px;
+  font-weight: 650;
+  letter-spacing: .01em;
+  transition: background .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .12s ease;
+}
+
+.button:active {
+  transform: scale(.97);
+}
+
+.button-primary {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .18) inset,
+    0 8px 24px -10px rgba(var(--accent-rgb), .45);
+}
+
+.button-secondary {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+/* ---------- Filter pills ---------- */
+
+.filter-pills {
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+
+.filter-pills button {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+
+.filter-pills button.active {
+  border-color: rgba(var(--accent-rgb), .32);
+  background: rgba(var(--accent-rgb), .13);
+  color: var(--accent);
+}
+
+/* Settings jump links reuse .filter-pills; give them standalone pills
+   instead of the rounded track, which wraps into a blob when long. */
+.settings-jump-chips.filter-pills {
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.settings-jump-chips button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  transition: border-color .16s ease, color .16s ease, background .16s ease;
+}
+
+.settings-jump-chips button:hover,
+.settings-jump-chips button:focus-visible {
+  border-color: rgba(var(--accent-rgb), .35);
+  background: rgba(var(--accent-rgb), .08);
+  color: var(--text);
+}
+
+/* ---------- Tab tracks ---------- */
+
+.extension-tabs,
+.explore-tabs,
+.cloudstream-subtabs {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.cloudstream-subtabs {
+  border-radius: 999px;
+}
+
+.extension-tabs button,
+.explore-tabs button,
+.cloudstream-subtabs button {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+
+.extension-tabs button.active,
+.explore-tabs button.active,
+.cloudstream-subtabs button.active {
+  border-color: rgba(var(--accent-rgb), .30);
+  background: rgba(var(--accent-rgb), .12);
+  color: var(--accent);
+}
+
+/* ---------- Inputs ---------- */
+
+.settings-select,
+.api-key-input,
+.install-form > div,
+.explore-search,
+.cloudstream-provider-picker,
+.profile-create-form input,
+.sync-grid input,
+.sync-grid select {
+  border-radius: 12px;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+.settings-select:focus-visible,
+.api-key-input:focus-within,
+.install-form > div:focus-within,
+.explore-search:focus-within,
+.profile-create-form input:focus-visible,
+.sync-grid input:focus-visible {
+  border-color: rgba(var(--accent-rgb), .55);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .12);
+  outline: none;
+}
+
+/* ---------- Switches ---------- */
+
+.toggle {
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+}
+
+.toggle > span {
+  left: 3px;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+}
+
+.toggle.on {
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), .3), 0 4px 12px -4px rgba(var(--accent-rgb), .4);
+}
+
+.toggle.on > span {
+  background: var(--accent-ink);
+  transform: translateX(18px);
+}
+
+/* ---------- Cards ---------- */
+
+.settings-card,
+.install-panel,
+.extension-card,
+.source-summary-card,
+.privacy-card,
+.discover-crosstab-card,
+.source-mini-card {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .035), transparent 42%),
+    var(--bg-soft);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 18px 40px -30px rgba(0, 0, 0, .8);
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+.extension-card:hover,
+.install-panel:hover {
+  border-color: rgba(var(--accent-rgb), .18);
+}
+
+/* ---------- Settings specifics ---------- */
+
+.settings-card {
+  padding: 22px 24px;
+}
+
+.settings-card-heading {
+  padding-bottom: 18px;
+  margin-bottom: 6px;
+}
+
+.settings-card-heading .settings-icon,
+.settings-card-heading > span:first-child {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background:
+    radial-gradient(120% 120% at 28% 18%, rgba(var(--accent-rgb), .16), rgba(var(--accent-rgb), .05) 62%),
+    var(--surface);
+  border: 1px solid rgba(var(--accent-rgb), .14);
+}
+
+.settings-card h2 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+.settings-card-heading p {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.setting-row {
+  min-height: 70px;
+  gap: 18px;
+  border-bottom-color: rgba(255, 255, 255, .05);
+}
+
+.setting-row strong {
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+
+.setting-row p,
+.setting-row small {
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.settings-group-label {
+  font-size: 9px;
+  letter-spacing: .2em;
+}
+
+.settings-select {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.api-key-input {
+  height: 44px;
+  padding: 0 12px;
+}
+
+.api-key-input input {
+  font-size: 11.5px;
+}
+
+.api-key-actions .button {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 11px;
+}
+
+.api-saved-state {
+  font-size: 10px;
+}
+
+.settings-jump-chips button {
+  border-radius: 999px;
+}
+
+.profile-row-card {
+  border-radius: 16px;
+}
+
+.profile-create-form input {
+  height: 40px;
+}
+
+.sync-grid input,
+.sync-grid select {
+  height: 40px;
+  font-size: 11px;
+}
+
+.settings-layout {
+  gap: 20px;
+}
+
+/* ---------- Focus ring ---------- */
+
+:focus-visible {
+  outline: 3px solid rgba(var(--accent-rgb), .5);
+  outline-offset: 2px;
+}
+
+/* ---------- Phone ---------- */
+
+@media (max-width: 680px) {
+  .standard-page::before {
+    height: 320px;
+  }
+
+  .settings-card {
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+
+  .settings-card-heading .settings-icon,
+  .settings-card-heading > span:first-child {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+
+  .setting-row {
+    min-height: 64px;
+    gap: 12px;
+  }
+
+  .filter-pills {
+    border-radius: 14px;
+  }
+
+  .extension-tabs,
+  .explore-tabs,
+  .cloudstream-subtabs {
+    border-radius: 14px;
+  }
+}

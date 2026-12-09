@@ -78,13 +78,17 @@ export default function MoctaleMeter({ title, year, type }: { title: string; yea
 
   if (!result) return null;
 
+  const openMoctale = () => void (onAndroid ? openProtectedEmbed(result.url) : openSafeExternalUrl(result.url));
+
   return (
     <section className="moctale-meter" aria-label="Moctale Meter">
       <header>
         <h3>Moctale Meter</h3>
-        <button type="button" className="text-button" onClick={() => void (onAndroid ? openProtectedEmbed(result.url) : openSafeExternalUrl(result.url))}>
-          {result.state === 'ready' ? 'Moctale' : 'Open Moctale'} <ExternalLink size={12} aria-hidden="true" />
-        </button>
+        {result.state === 'ready' && (
+          <button type="button" className="text-button" onClick={openMoctale}>
+            Moctale <ExternalLink size={12} aria-hidden="true" />
+          </button>
+        )}
       </header>
       {result.state === 'ready' ? (
         <>
@@ -99,7 +103,16 @@ export default function MoctaleMeter({ title, year, type }: { title: string; yea
           </dl>
           {result.noReviews && <p>No reviews yet on Moctale.</p>}
         </>
-      ) : <p>{loadingPage ? 'Loading live Meter…' : onAndroid ? 'Open Moctale if the site asks you to sign in.' : 'Live Meter unavailable.'}</p>}
+      ) : (
+        // Without live values the card still has one job — open the site — so
+        // that job gets a full button instead of only the tiny header link.
+        <div className="moctale-fallback">
+          <p>{loadingPage ? 'Loading live Meter…' : onAndroid ? 'Open Moctale if the site asks you to sign in.' : 'Live Meter unavailable.'}</p>
+          <button type="button" className="button button-secondary button-small" onClick={openMoctale}>
+            Open Moctale <ExternalLink size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </section>
   );
 }

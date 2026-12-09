@@ -95,7 +95,9 @@ export const FALLBACK_FEATURED_SECTIONS: Record<string, MusicTrack[]> = {
       artist: 'The Weeknd',
       album: 'After Hours',
       duration: 200,
-      coverUrl: 'https://e-cdns-images.dzcdn.net/images/cover/2f4b6bb0a5b7a0c1a1c9f9e3b4b4a1f1/500x500-000000-80-0-0.jpg',
+      // No cover: the catalog is unreachable, and a remote CDN guess renders
+      // as a dead grey tile. The empty value falls back to the disc glyph.
+      coverUrl: '',
     },
   ],
 };
@@ -148,8 +150,7 @@ function appleUrl(value: unknown, domain: string): string | undefined {
   } catch { /* Ignore malformed catalog URLs. */ }
 }
 
-async function searchStoreSongs(query: string): Promise<MusicTrack[]> {
-  try {
+async function searchStoreSongs(query: string): Promise<MusicTrack[]> {  try {
     const url = new URL('https://itunes.apple.com/search');
     url.search = new URLSearchParams({ term: query, media: 'music', entity: 'song', limit: '30' }).toString();
     const response = await nativeFetchText(url.href, { timeoutMs: 5500 });
@@ -179,6 +180,29 @@ async function searchStoreSongs(query: string): Promise<MusicTrack[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * When Deezer's anonymous catalog answers with empty rows, rebuild the same
+ * six shelves from the iTunes Search API so the tab still has music.
+ */
+const STORE_SHELVES: ReadonlyArray<readonly [string, string]> = [
+  ['Top Global & Trending Hits', 'Top Hits 2026'],
+  ['Pop Essentials', 'Pop Hits'],
+  ['Hip-Hop & Rap Heavyweights', 'Hip Hop Hits'],
+  ['Electronic, Dance & EDM', 'Electronic Dance'],
+  ['Rock Classics & Alternative', 'Rock Essentials'],
+  ['Film & Anime Soundtracks', 'Hans Zimmer Soundtracks'],
+  ['Chill, Lofi & Ambient Beats', 'Lofi Beats Chill'],
+];
+
+async function fetchStoreShelves(): Promise<Record<string, MusicTrack[]>> {
+  const entries = await Promise.all(STORE_SHELVES.map(async ([title, query]) => [title, await searchStoreSongs(query)] as const));
+  const shelves: Record<string, MusicTrack[]> = {};
+  for (const [title, tracks] of entries) {
+    if (tracks.length) shelves[title] = tracks;
+  }
+  return shelves;
 }
 
 export class OctaveMusicService {
@@ -378,6 +402,8 @@ export class OctaveMusicService {
     }
 
     if (!Object.keys(results).length) {
+      const storeShelves = await fetchStoreShelves();
+      if (Object.keys(storeShelves).length) return storeShelves;
       for (const [title, tracks] of Object.entries(FALLBACK_FEATURED_SECTIONS)) {
         results[title] = tracks;
       }

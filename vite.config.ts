@@ -29,6 +29,20 @@ const apiProxy = {
     changeOrigin: true,
     rewrite: (requestPath: string) => requestPath.replace(/^\/espn-scoreboard/, '/apis/site/v2/sports'),
   },
+  // WeebCentral is behind Cloudflare and rejects cross-origin browser fetches;
+  // the app's custom HX-Request header also needs to originate server-side.
+  '/weebcentral': {
+    target: 'https://weebcentral.com',
+    changeOrigin: true,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'HX-Request': 'true',
+      Referer: 'https://weebcentral.com/search',
+    },
+    rewrite: (requestPath: string) => requestPath.replace(/^\/weebcentral/, ''),
+  },
   '/anicore': {
     target: upstream('ANICORE_PROXY_TARGET', 'https://anicore.dpdns.org'),
     changeOrigin: true,

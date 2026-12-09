@@ -54,18 +54,18 @@ class ErrorBoundaryImpl extends React.Component<Props, State> {
           gap: '14px',
           padding: '24px',
           textAlign: 'center',
-          background: '#0d1117',
-          color: '#c9d1d9',
+          background: 'var(--bg)',
+          color: 'var(--text)',
           fontFamily: 'system-ui, -apple-system, sans-serif',
         }}
       >
-        <h1 style={{ margin: 0, fontSize: '18px', color: '#f0f6fc' }}>Something went wrong</h1>
-        <p style={{ margin: 0, fontSize: '13.5px', maxWidth: '44ch', color: '#8b949e' }}>
+        <h1 style={{ margin: 0, fontSize: '18px', color: 'var(--text)' }}>Something went wrong</h1>
+        <p style={{ margin: 0, fontSize: '13.5px', maxWidth: '44ch', color: 'var(--muted)' }}>
           PRAHA hit an unexpected error while drawing this screen. Reloading usually clears it.
         </p>
         {/* The message helps a bug report and is not sensitive: it is a render
             error from our own code, not user data. */}
-        <code style={{ fontSize: '12px', color: '#f87171', wordBreak: 'break-word', maxWidth: '60ch' }}>
+        <code style={{ fontSize: '12px', color: 'var(--danger)', wordBreak: 'break-word', maxWidth: '60ch' }}>
           {error.message || String(error)}
         </code>
         <button
@@ -76,7 +76,7 @@ class ErrorBoundaryImpl extends React.Component<Props, State> {
             padding: '10px 22px',
             borderRadius: '10px',
             border: 'none',
-            background: '#ef4444',
+            background: 'var(--danger)',
             color: '#fff',
             fontSize: '13px',
             fontWeight: 600,

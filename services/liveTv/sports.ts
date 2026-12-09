@@ -325,10 +325,9 @@ function ymd(day: Date): string {
 async function fetchLeague(league: ScheduleLeague, dates: readonly [string, string, string], timeoutMs: number): Promise<ScheduleMatch[] | null> {
   const base = USE_ESPN_PROXY && !isAndroidApp() ? '/espn-scoreboard' : ESPN_ORIGIN;
   const fetchDay = (day: string) => getJson<{ events?: unknown[] }>(`${base}/${league.path}/scoreboard?dates=${day}`, timeoutMs);
-  let bodies = [await fetchDay(`${dates[0]}-${dates[2]}`)];
-  if (!Array.isArray(bodies[0]?.events)) {
-    bodies = await Promise.all(dates.map(fetchDay));
-  }
+  // ESPN now answers 400 to `YYYYMMDD-YYYYMMDD` ranges, so ask for the three
+  // days directly instead of probing a range that can only fail.
+  const bodies = await Promise.all(dates.map(fetchDay));
   const scoreboards = bodies.filter((body) => Array.isArray(body?.events));
   return scoreboards.length ? scoreboards.flatMap((body) => parseEspnScoreboard(body, league)) : null;
 }

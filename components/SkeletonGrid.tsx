@@ -16,7 +16,7 @@ const SkeletonGrid: React.FC<{
 }> = ({ count = 12, label, variant = 'poster', minColumnWidth = 180 }) => (
   <div role="status" aria-label={label || 'Loading'} aria-busy="true">
     {label && (
-      <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#8b949e', display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <p style={{ margin: '0 0 14px', fontSize: '13px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
         {label}
       </p>
     )}

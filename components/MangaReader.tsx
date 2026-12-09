@@ -230,21 +230,23 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
     }
   }, [images, page]);
 
+  // Chapter hand-off stays outside the state updater: updaters may be
+  // re-invoked (StrictMode / concurrent rendering) and would fire it twice.
   const goNext = useCallback(() => {
-    setPage((current) => {
-      if (current < total - 1) return current + 1;
-      if (hasNextChapter && onNextChapter) onNextChapter();
-      return current;
-    });
-  }, [hasNextChapter, onNextChapter, total]);
+    if (page < total - 1) {
+      setPage(page + 1);
+      return;
+    }
+    if (hasNextChapter && onNextChapter) onNextChapter();
+  }, [page, total, hasNextChapter, onNextChapter]);
 
   const goPrev = useCallback(() => {
-    setPage((current) => {
-      if (current > 0) return current - 1;
-      if (onPrevChapter) onPrevChapter();
-      return current;
-    });
-  }, [onPrevChapter]);
+    if (page > 0) {
+      setPage(page - 1);
+      return;
+    }
+    if (onPrevChapter) onPrevChapter();
+  }, [page, onPrevChapter]);
 
   // Keyboard: Left / Right flip in page mode (as the Dart page's arrow keys
   // do), Escape leaves the reader in both modes.

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { readBadgeRules, saveBadgeRules, type BadgeRule } from '../services/badgeRules';
 import { hashPin } from '../services/profilePin';
 import {
-  Blocks, Check, CircleAlert, Database, Download, ExternalLink, Eye, EyeOff, Gauge, Globe,
+  Blocks, Check, CircleAlert, Copy, Database, Download, ExternalLink, Eye, EyeOff, Gauge, Globe,
   KeyRound, Keyboard, LoaderCircle, Magnet, MonitorPlay, Package, RefreshCw, RotateCcw, Server,
   Settings, ShieldCheck, Smartphone, Sparkles, Trash2, Tv, Upload, UserPlus, Users, Wifi,
 } from 'lucide-react';
@@ -122,10 +122,10 @@ const SettingsSearchBox: React.FC = () => {
         onChange={(event) => setTerm(event.target.value)}
         placeholder="Search settings…"
         aria-label="Search settings"
-        style={{ width: '100%', padding: '10px 40px 10px 14px', borderRadius: '10px', border: term ? '1px solid #58a6ff' : '1px solid var(--line-strong, #30363d)', background: 'var(--surface, #161b22)', color: 'var(--text, #f0f6fc)', fontSize: '13px', outline: 'none' }}
+        style={{ width: '100%', padding: '10px 40px 10px 14px', borderRadius: '10px', border: term ? '1px solid var(--accent)' : '1px solid var(--line-strong, #30363d)', background: 'var(--surface, #161b22)', color: 'var(--text, #f0f6fc)', fontSize: '13px', outline: 'none' }}
       />
       {term && (
-        <button onClick={() => setTerm('')} aria-label="Clear settings search" style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: '#8b949e', cursor: 'pointer', fontSize: '12px' }}>
+        <button onClick={() => setTerm('')} aria-label="Clear settings search" style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '12px' }}>
           Clear
         </button>
       )}
@@ -240,8 +240,14 @@ const SettingsView: React.FC<{
   const [newProfileColor, setNewProfileColor] = useState(AVATAR_COLORS[1]);
   const [newProfileKids, setNewProfileKids] = useState(false);
 
-  const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => onChange({ ...settings, [key]: value });
-  const updatePlayer = (patch: Partial<PlayerSettings>) => onChange({ ...settings, player: { ...settings.player, ...patch } });
+  // Two updates in one tick (e.g. a preset and a dependent toggle) would both
+  // spread the render's settings object and the second would undo the first, so
+  // every write composes from the latest committed value instead.
+  const settingsRef = useRef(settings);
+  useEffect(() => { settingsRef.current = settings; }, [settings]);
+  const commit = (next: AppSettings) => { settingsRef.current = next; onChange(next); };
+  const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => commit({ ...settingsRef.current, [key]: value });
+  const updatePlayer = (patch: Partial<PlayerSettings>) => commit({ ...settingsRef.current, player: { ...settingsRef.current.player, ...patch } });
 
   /** Kids profiles can never see adult content, whatever is saved. */
   const kidsProfile = Boolean(activeProfile?.isKids);
@@ -267,7 +273,7 @@ const SettingsView: React.FC<{
       update('vpnEnabled', next);
       // The service restarts itself when the resolver differs, so a single
       // call is enough — sending STOP then START separately would race.
-      await setVpnEnabled(next, resolver || settings.vpnDnsServer || '1.1.1.1');
+      await setVpnEnabled(next, resolver || settingsRef.current.vpnDnsServer || '1.1.1.1');
       let running = await getVpnStatus();
       // The consent dialog is the user's to read; 30s is generous enough that a
       // timeout means a real refusal rather than someone taking their time.
@@ -319,7 +325,7 @@ const SettingsView: React.FC<{
     return () => { cancelled = true; };
   }, [torrSupported]);
 
-  const updateImdx = (patch: Partial<AppSettings['imdx']>) => onChange({ ...settings, imdx: { ...settings.imdx, ...patch } });
+  const updateImdx = (patch: Partial<AppSettings['imdx']>) => commit({ ...settingsRef.current, imdx: { ...settingsRef.current.imdx, ...patch } });
 
   const checkNetworkCondition = async () => {
     setNetworkChecking(true);
@@ -395,7 +401,7 @@ const SettingsView: React.FC<{
     setApiMessage('');
     try {
       await tmdbService.validateApiKey(apiKey);
-      onChange({ ...settings, tmdbApiKey: apiKey });
+      commit({ ...settingsRef.current, tmdbApiKey: apiKey });
       setApiStatus('success');
       setApiMessage('Your personal TMDB key is verified and active.');
     } catch (error) {
@@ -491,7 +497,13 @@ const SettingsView: React.FC<{
                     </button>
                   )}
                   {prof.id !== 'default' && (
-                    <button className="icon-button danger" onClick={() => onDeleteProfile(prof.id)} aria-label={`Delete ${prof.name}`}>
+                    <button
+                      className="icon-button danger"
+                      onClick={() => {
+                        if (window.confirm(`Delete ${prof.name}? Its watchlist and history on this device will be removed.`)) onDeleteProfile(prof.id);
+                      }}
+                      aria-label={`Delete ${prof.name}`}
+                    >
                       <Trash2 size={15} />
                     </button>
                   )}
@@ -504,6 +516,7 @@ const SettingsView: React.FC<{
                 value={newProfileName}
                 onChange={(e) => setNewProfileName(e.target.value)}
                 placeholder="New profile name (e.g. Living Room, Kids)"
+                aria-label="New profile name"
                 maxLength={24}
               />
               <div className="profile-color-picks">
@@ -813,7 +826,7 @@ const SettingsView: React.FC<{
                   className="button button-secondary"
                   onClick={() => { void navigator.clipboard.writeText('dns.adguard-dns.com').then(() => setDnsCopied(true)).catch(() => undefined); window.setTimeout(() => setDnsCopied(false), 6000); }}
                 >
-                  Copy dns.adguard-dns.com
+                  <Copy size={14} /> Copy hostname
                 </button>
                 {isAndroidApp() && <button type="button" className="button button-secondary" onClick={() => { void openPrivateDnsSettings().then((ok) => setDnsOpenError(!ok)); }}>Open Android settings <ExternalLink size={15} /></button>}
               </div>
@@ -830,22 +843,28 @@ const SettingsView: React.FC<{
               </div>
             </div>
             <div className="setting-row">
-              <div><strong>Quick presets</strong><p>One tap to apply a resolver pair, then fine-tune below.</p></div>
+              <div><strong>Quick presets</strong><p>One tap to switch the resolver; adjust the fallback separately below.</p></div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {([
-                  ['System', 'system', true],
-                  ['Cloudflare', 'cloudflare', true],
-                  ['AdGuard', 'adguard', false],
-                ] as const).map(([label, provider, fallback]) => (
-                  <button
-                    key={provider}
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() => { update('dnsProvider', provider); update('dnsFallback', fallback); }}
-                  >
-                    {label}
-                  </button>
-                ))}
+                  ['System', 'system'],
+                  ['Cloudflare', 'cloudflare'],
+                  ['AdGuard', 'adguard'],
+                ] as const).map(([label, provider]) => {
+                  const selected = (settings.dnsProvider || 'system') === provider;
+                  return (
+                    <button
+                      key={provider}
+                      type="button"
+                      className="button button-secondary"
+                      aria-pressed={selected}
+                      // One onChange: two sequential updates would both spread the
+                      // same stale `settings` and the second would drop the first.
+                      onClick={() => update('dnsProvider', provider)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div className="setting-row">
@@ -1068,7 +1087,7 @@ const SettingsView: React.FC<{
           <section className="settings-card">
             <div className="settings-card-heading"><span><MonitorPlay size={19} /></span><div><h2>Navigation</h2><p>Show or hide sections of the sidebar. Extensions and Settings always stay.</p></div></div>
             <div className="setting-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
-              {[['home', 'Home'], ['livetv', 'Live TV'], ['anime', 'Anime'], ['reading', 'Reading'], ['music', 'Music'], ['audiobooks', 'Audiobooks'], ['discover', 'Discover'], ['flow', 'Flow · YouTube'], ['explore', 'Explore'], ['library', 'My Library']].map(([id, label]) => {
+              {[['home', 'Home'], ['livetv', 'Live TV'], ['anime', 'Anime'], ['reading', 'Reading'], ['music', 'Music'], ['audiobooks', 'Audiobooks'], ['discover', 'Discover'], ['flow', 'MeeTube'], ['explore', 'Explore'], ['library', 'My Library']].map(([id, label]) => {
                 const visible = !hiddenNav.includes(id);
                 return (
                   <button
@@ -1080,7 +1099,7 @@ const SettingsView: React.FC<{
                       try { localStorage.setItem('praha.nav.hidden.v1', JSON.stringify(next)); } catch { /* best effort */ }
                       window.dispatchEvent(new Event('praha:nav-changed'));
                     }}
-                    style={{ padding: '6px 12px', borderRadius: '999px', border: '1px solid', borderColor: visible ? 'rgba(88,166,255,.5)' : 'var(--line-strong, #30363d)', background: visible ? 'rgba(88,166,255,.08)' : 'transparent', color: visible ? '#58a6ff' : 'var(--muted, #8b949e)', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                    style={{ padding: '6px 12px', borderRadius: '999px', border: '1px solid', borderColor: visible ? 'rgba(var(--accent-rgb), .5)' : 'var(--line-strong, #30363d)', background: visible ? 'rgba(var(--accent-rgb), .08)' : 'transparent', color: visible ? 'var(--accent)' : 'var(--muted, #8b949e)', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
                   >
                     {label} {visible ? 'shown' : 'hidden'}
                   </button>

@@ -300,58 +300,56 @@ const SourcePanel: React.FC<SourcePanelProps> = ({
       <div className="stream-list">
         {filtered.map((stream) => {
           const badges = parseStreamBadges(stream);
+          const ruleBadge = matchBadgeRule(`${stream.title || ''} ${stream.provider || ''}`);
+          // Providers report the same name twice in different casing ("KNABEN"
+          // vs "Knaben"); the row repeated it as two chips.
+          const showProvider = Boolean(stream.provider) && stream.provider!.toLowerCase() !== stream.sourceName.toLowerCase();
           return (
             <article className="stream-row" key={stream.id}>
-              <button className="stream-play" onClick={() => play(stream)} aria-label={`Play ${stream.title}`} title="Play stream">
-                <Play size={18} fill="currentColor" />
-              </button>
-              <div className="stream-main">
-                <div className="stream-title">
-                  <strong>
-                    {stream.title}
-                    {(() => {
-                      const badge = matchBadgeRule(`${stream.title || ''} ${stream.provider || ''}`);
-                      return badge ? <span className="stream-badge-rule" style={{ color: badge.color, borderColor: badge.color }}>{badge.label}</span> : null;
-                    })()}
-                  </strong>
-                  <span className="stream-badges">
-                    {badges.resolution && <span className="badge-pill badge-res">{badges.resolution}</span>}
-                    {badges.hdr && <span className="badge-pill badge-hdr">{badges.hdr}</span>}
-                    {badges.audio && <span className="badge-pill badge-audio">{badges.audio}</span>}
-                    {badges.codec && <span className="badge-pill badge-codec">{badges.codec}</span>}
-                    {badges.source && <span className="badge-pill badge-source">{badges.source}</span>}
-                    {badges.debrid && <span className="badge-pill badge-debrid">⚡ {badges.debrid}</span>}
-                  </span>
-                </div>
-                <div className="stream-meta">
+              {/* The whole left block is the play target: one tap area instead of
+                  a play circle plus a separate Play button on every row. */}
+              <button type="button" className="stream-main" onClick={() => play(stream)} aria-label={`Play ${stream.title}`} title="Play stream">
+                <span className="stream-badges">
+                  {ruleBadge && <span className="stream-badge-rule" style={{ color: ruleBadge.color, borderColor: ruleBadge.color }}>{ruleBadge.label}</span>}
+                  {badges.resolution && <span className="badge-pill badge-res">{badges.resolution}</span>}
+                  {badges.hdr && <span className="badge-pill badge-hdr">{badges.hdr}</span>}
+                  {badges.audio && <span className="badge-pill badge-audio">{badges.audio}</span>}
+                  {badges.codec && <span className="badge-pill badge-codec">{badges.codec}</span>}
+                  {badges.source && <span className="badge-pill badge-source">{badges.source}</span>}
+                  {badges.debrid && <span className="badge-pill badge-debrid">⚡ {badges.debrid}</span>}
+                </span>
+                <strong className="stream-name">{stream.title}</strong>
+                <span className="stream-meta">
                   <span className={`stream-origin ${stream.sourceType}`}>
-                    {stream.sourceType === 'nuvio' ? <Zap size={11} /> : stream.sourceType === 'cloudstream' ? <Blocks size={11} /> : <Blocks size={11} />}
+                    {stream.sourceType === 'nuvio' ? <Zap size={11} /> : <Blocks size={11} />}
                     {stream.sourceName}
                   </span>
-                  {stream.provider && stream.provider !== stream.sourceName && <span>{stream.provider}</span>}
+                  {showProvider && <span>{stream.provider}</span>}
                   {badges.size && <span><HardDrive size={11} />{badges.size}</span>}
                   {stream.language && <span><Languages size={12} />{stream.language}</span>}
                   {typeof stream.seeders === 'number' && <span className="seeders"><Users size={12} />{stream.seeders}</span>}
-                </div>
-              </div>
+                </span>
+              </button>
               <div className="stream-actions">
-                {onPreferredSourceChange && <button className="icon-button" onClick={() => onPreferredSourceChange(sourceKey(stream) === preferredSource ? '' : sourceKey(stream))} aria-label={sourceKey(stream) === preferredSource ? `Remove ${stream.sourceName} preference` : `Prefer ${stream.sourceName}`} aria-pressed={sourceKey(stream) === preferredSource} title={sourceKey(stream) === preferredSource ? 'Preferred provider' : 'Prefer this provider'}><Star size={16} fill={sourceKey(stream) === preferredSource ? 'currentColor' : 'none'} /></button>}
-                {bridgeRpcAvailable() && canDownloadVideo(stream) && <>
-                  <button className="icon-button" title="Download to device" aria-label={`Download ${stream.title}`} disabled={queueing}
-                    onClick={() => void enqueue([planVideoDownload(media, stream, season, episode)])}>
-                    <ArrowDownToLine size={16} />
-                  </button>
-                  {media.type === 'series' && <button className="button button-secondary button-small" disabled={queueing}
-                    aria-pressed={batch[episodeKey]?.stream.id === stream.id}
-                    onClick={() => setBatch((current) => {
-                      const next = { ...current };
-                      if (next[episodeKey]?.stream.id === stream.id) delete next[episodeKey];
-                      else next[episodeKey] = planVideoDownload(media, stream, season, episode);
-                      return next;
-                    })}>{batch[episodeKey]?.stream.id === stream.id ? 'Selected' : 'Add to batch'}</button>}
-                </>}
-                <button className="icon-button" onClick={() => copyStream(stream)} aria-label="Copy stream URL">{copied === stream.id ? <Check size={16} /> : <Copy size={16} />}</button>
                 <button className="button button-small button-primary stream-play-cta" onClick={() => play(stream)}>{stream.url.startsWith('magnet:') ? 'Open' : 'Play'}<Play size={14} fill="currentColor" /></button>
+                <div className="stream-tools">
+                  {onPreferredSourceChange && <button className="icon-button" onClick={() => onPreferredSourceChange(sourceKey(stream) === preferredSource ? '' : sourceKey(stream))} aria-label={sourceKey(stream) === preferredSource ? `Remove ${stream.sourceName} preference` : `Prefer ${stream.sourceName}`} aria-pressed={sourceKey(stream) === preferredSource} title={sourceKey(stream) === preferredSource ? 'Preferred provider' : 'Prefer this provider'}><Star size={16} fill={sourceKey(stream) === preferredSource ? 'currentColor' : 'none'} /></button>}
+                  {bridgeRpcAvailable() && canDownloadVideo(stream) && <>
+                    <button className="icon-button" title="Download to device" aria-label={`Download ${stream.title}`} disabled={queueing}
+                      onClick={() => void enqueue([planVideoDownload(media, stream, season, episode)])}>
+                      <ArrowDownToLine size={16} />
+                    </button>
+                    {media.type === 'series' && <button className="button button-secondary button-small" disabled={queueing}
+                      aria-pressed={batch[episodeKey]?.stream.id === stream.id}
+                      onClick={() => setBatch((current) => {
+                        const next = { ...current };
+                        if (next[episodeKey]?.stream.id === stream.id) delete next[episodeKey];
+                        else next[episodeKey] = planVideoDownload(media, stream, season, episode);
+                        return next;
+                      })}>{batch[episodeKey]?.stream.id === stream.id ? 'Selected' : 'Add to batch'}</button>}
+                  </>}
+                  <button className="icon-button" onClick={() => copyStream(stream)} aria-label="Copy stream URL">{copied === stream.id ? <Check size={16} /> : <Copy size={16} />}</button>
+                </div>
               </div>
             </article>
           );

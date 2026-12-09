@@ -424,6 +424,7 @@ const ProfilePicker: React.FC<ProfilePickerProps> = ({
       >
         {mode === 'browse' ? (
           <>
+            {!isManaging && <p className="nf-gate-eyebrow">PRAHA STREAM · Profiles</p>}
             <h1 id="profile-picker-title" className="nf-gate-title">{titleText}</h1>
 
             <div className="nf-profile-list" role="list" aria-label="Profiles">
@@ -452,7 +453,6 @@ const ProfilePicker: React.FC<ProfilePickerProps> = ({
                         )}
                       </span>
                       <span className="nf-profile-name">{profile.name}</span>
-                      {profile.isKids && <span className="nf-profile-sub">Kids</span>}
                     </button>
                   </div>
                 );
@@ -494,6 +494,9 @@ const ProfilePicker: React.FC<ProfilePickerProps> = ({
                 </button>
               )}
             </div>
+            {!isManaging && (
+              <p className="nf-gate-hint">Profiles keep watchlists, downloads and history separate. Manage Profiles to add, rename or change a photo.</p>
+            )}
           </>
         ) : (
           <form className="nf-profile-editor" onSubmit={mode === 'add' ? handleSaveNew : handleSaveEdit}>

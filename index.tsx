@@ -4,6 +4,8 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { isAndroidApp } from './services/androidBridge';
 import './index.css';
+import './styles/editorial.css';
+import './styles/premium.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Could not find the PRAHA root element.');

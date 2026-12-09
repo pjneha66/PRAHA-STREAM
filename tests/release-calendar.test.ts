@@ -40,6 +40,26 @@ describe('SIMKL legacy anime calendar', () => {
     expect(rows.map((r) => r.title)).toEqual(['B', 'A']);
   });
 
+  it('parses the flat feed served by data.simkl.in today', () => {
+    const rows = parseLegacySimkl(JSON.stringify([{
+      title: 'Ten Thousand Worlds 3rd Season',
+      poster: '16/1687771863e6f71ae7',
+      date: '2026-12-08T00:00:00+09:00',
+      release_date: '2024-11-30',
+      episode: { episode: 233, url: 'https://simkl.in/episodes/1_w.jpg' },
+      ids: { simkl_id: 2655858, tmdb: null, mal: '60418' },
+    }]));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      simklId: 2655858,
+      title: 'Ten Thousand Worlds 3rd Season',
+      episode: 233,
+      poster: 'https://simkl.in/posters/16/1687771863e6f71ae7_m.jpg',
+    });
+    // The airing date wins over release_date (the 2024 series premiere).
+    expect(rows[0].airAt).toBe(Date.parse('2026-12-08T00:00:00+09:00'));
+  });
+
   it('returns nothing for hostile payloads', () => {
     expect(parseLegacySimkl('not json')).toEqual([]);
     expect(parseLegacySimkl('[]')).toEqual([]);
@@ -135,7 +155,9 @@ describe('calendar grouping helpers', () => {
   });
 
   it('groups anime releases into day buckets with episode blurbs', () => {
-    const base = Date.now();
+    // Anchor at local noon so +1h/+2h never spill past midnight,
+    // which previously made this test fail when run after 22:00 local.
+    const base = new Date(2026, 5, 15, 12, 0, 0).getTime();
     const releases: AnimeRelease[] = [
       { simklId: 1, title: 'Show A', titleRomaji: 'A Raw', airAt: base + 3600000, episode: 5, episodeTitle: 'Fifth', totalEpisodes: 12 },
       { simklId: 2, title: 'Show B', airAt: base + 7200000 },

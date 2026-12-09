@@ -174,22 +174,44 @@ object CsBridge {
 
     // ── Home ──────────────────────────────────────────────────────────────────
 
-    /** Home rows, one per enabled catalog of each provider. */
+    /**
+     * Home rows. Every catalog is listed, enabled or not: the UI offers a
+     * per-row toggle, and a hidden row that the host omitted could never be
+     * turned back on. Disabled rows carry no items (their pages are not
+     * fetched) and `enabled=false`.
+     */
     fun home(apiNames: JSONArray?): JSONArray = runBlocking {
         val apis = resolve(apiNames).filter { it.hasMainPage }
-        val sections = withTimeoutOrNull(CALL_TIMEOUT) { CsEngine.home(apis).toList() }
+        val loaded = withTimeoutOrNull(CALL_TIMEOUT) { CsEngine.home(apis).toList() }
             ?: emptyList()
         JSONArray().apply {
-            sections.sortedBy { it.order }.forEach { s ->
-                put(JSONObject().apply {
-                    put("apiName", s.api.name)
-                    put("section", s.section.name)
-                    put("name", s.list.name)
-                    put("horizontal", s.list.isHorizontalImages)
-                    put("items", JSONArray().apply {
-                        s.list.list.forEach { put(searchItem(it)) }
-                    })
-                })
+            apis.forEach { api ->
+                val rows = loaded.filter { it.api.name == api.name }.sortedBy { it.order }
+                CsCatalogs.all(api).forEach { entry ->
+                    if (!entry.enabled) {
+                        put(JSONObject().apply {
+                            put("apiName", api.name)
+                            put("section", entry.section.name)
+                            put("name", entry.section.name)
+                            put("horizontal", entry.section.horizontalImages)
+                            put("enabled", false)
+                            put("items", JSONArray())
+                        })
+                    } else {
+                        rows.filter { it.section.name == entry.section.name }.forEach { s ->
+                            put(JSONObject().apply {
+                                put("apiName", s.api.name)
+                                put("section", s.section.name)
+                                put("name", s.list.name)
+                                put("horizontal", s.list.isHorizontalImages)
+                                put("enabled", true)
+                                put("items", JSONArray().apply {
+                                    s.list.list.forEach { put(searchItem(it)) }
+                                })
+                            })
+                        }
+                    }
+                }
             }
         }
     }

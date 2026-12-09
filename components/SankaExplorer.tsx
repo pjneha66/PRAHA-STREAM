@@ -322,6 +322,8 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const detailRequest = useRef<AbortController | null>(null);
+  /** Chapter to open once a Continue-shelf resume finishes loading its detail. */
+  const resumeChapterRef = useRef<number | null>(null);
   const [chapterQuery, setChapterQuery] = useState('');
   const [chapterOrder, setChapterOrder] = useChapterOrder();
 
@@ -429,6 +431,7 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
   };
 
   const handleSelectTitle = (item: SankaTitle, variants = [item], readNow = true) => {
+    resumeChapterRef.current = null;
     publicationRequest.current += 1;
     setPublicationError('');
     setBookSiteError('');
@@ -711,11 +714,24 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
         } else {
           closeDetails();
         }
+        return;
+      }
+      // Paged reader: arrow keys flip pages, as the manga reader does.
+      if (!readerImages || readerMode !== 'paged') return;
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        jumpToPage(scrubberPage + 1);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        jumpToPage(scrubberPage - 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selected, readerImages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, readerImages, readerMode, scrubberPage]);
 
   const search = (event: FormEvent) => {
     event.preventDefault();
@@ -779,6 +795,7 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
   };
 
   const closeDetails = () => {
+    resumeChapterRef.current = null;
     publicationRequest.current += 1;
     setPublicationLoading(false);
     chapterAbortRef.current?.abort();
@@ -804,7 +821,7 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
   };
 
   const comicFromContinue = (entry: ContinueEntry) => {
-    const payload = (entry.payload || {}) as { language?: ComicLanguageFilter; source?: string; detailPath?: string; poster?: string; kind?: SankaTitle['kind'] };
+    const payload = (entry.payload || {}) as { language?: ComicLanguageFilter; source?: string; detailPath?: string; poster?: string; kind?: SankaTitle['kind']; chapterIndex?: number };
     if (!payload.source) return;
     const item: SankaTitle = {
       id: entry.id,
@@ -816,12 +833,13 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
       source: payload.source,
       detailPath: payload.detailPath,
     };
-    return { item, language: payload.language };
+    return { item, language: payload.language, chapterIndex: payload.chapterIndex };
   };
 
   const resumeComic = (entry: ContinueEntry) => {
     const result = comicFromContinue(entry);
     if (!result) return;
+    resumeChapterRef.current = typeof result.chapterIndex === 'number' ? result.chapterIndex : null;
     setEditions([]);
     setReaderLanguage(result.language && result.language !== 'all' ? result.language : result.item.source === 'peppercarrot' ? 'en' : 'all');
     setSelected(result.item);
@@ -833,6 +851,18 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
   };
 
   const chapters = useMemo(() => [...(detail?.chapters || [])].sort((a, b) => compareChapters(a.title, b.title)), [detail]);
+
+  // Continue-shelf resume: open the stored chapter once the chapter list has
+  // loaded. `chapterIndex` indexes the same sorted list `openChapter` records.
+  useEffect(() => {
+    if (!detail || resumeChapterRef.current === null) return;
+    const index = resumeChapterRef.current;
+    resumeChapterRef.current = null;
+    const chapter = chapters[index];
+    if (chapter) void openChapter(chapter, index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, chapters]);
+
   const selectedChapter = chapters[readerChapterIndex];
   const [chapterWindow, setChapterWindow] = useState(150);
 

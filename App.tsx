@@ -55,7 +55,7 @@ import { noteSearchTerm } from './services/searchHistory';
 import { hashPin, verifyPin, isPbkdf2Hash } from './services/profilePin';
 import { ARCHIVE_COLLECTIONS, BooksService, type BookItem } from './services/archiveService';
 import { buildIptvPlayback, IptvZapStore, type IptvPlayback } from './services/iptvService';
-import { loadTitle } from './services/cloudstreamService';
+import { loadTitle, onDetailsRequested } from './services/cloudstreamService';
 import { sourceKey } from './services/sourcePreferences';
 import {
   APP_VERSION,
@@ -158,9 +158,9 @@ const ProfilePinGate: React.FC<{
   };
   return (
     <div className="modal-backdrop" style={{ zIndex: 300 }} onMouseDown={(event) => event.target === event.currentTarget && onCancel()}>
-      <section role="dialog" aria-modal="true" aria-label={`Enter PIN for ${profile.name}`} style={{ margin: 'auto', background: '#161b22', border: '1px solid #30363d', borderRadius: '16px', padding: '26px 24px', width: 'min(320px, 90vw)', textAlign: 'center' }}>
-        <h2 style={{ margin: '0 0 4px', fontSize: '17px', color: '#f0f6fc' }}>Enter PIN for {profile.name}</h2>
-        <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: '#8b949e' }}>This profile is protected.</p>
+      <section role="dialog" aria-modal="true" aria-label={`Enter PIN for ${profile.name}`} style={{ margin: 'auto', background: 'var(--surface)', border: '1px solid var(--line-strong)', borderRadius: '16px', padding: '26px 24px', width: 'min(320px, 90vw)', textAlign: 'center' }}>
+        <h2 style={{ margin: '0 0 4px', fontSize: '17px', color: 'var(--text)' }}>Enter PIN for {profile.name}</h2>
+        <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: 'var(--muted)' }}>This profile is protected.</p>
         <input
           value={pin}
           onChange={(event) => { setPin(event.target.value.replace(/\D/g, '').slice(0, 8)); setError(''); }}
@@ -168,15 +168,15 @@ const ProfilePinGate: React.FC<{
           inputMode="numeric"
           autoFocus
           placeholder="••••"
-          style={{ width: '100%', textAlign: 'center', letterSpacing: '0.5em', fontSize: '20px', padding: '10px 0', borderRadius: '10px', border: error ? '1px solid #f87171' : '1px solid #30363d', background: '#0d1117', color: '#f0f6fc' }}
+          style={{ width: '100%', textAlign: 'center', letterSpacing: '0.5em', fontSize: '20px', padding: '10px 0', borderRadius: '10px', border: error ? '1px solid var(--danger)' : '1px solid var(--line-strong)', background: 'var(--bg)', color: 'var(--text)' }}
         />
-        {error && <p style={{ margin: '8px 0 0', fontSize: '12px', color: '#f87171' }}>{error}</p>}
+        {error && <p style={{ margin: '8px 0 0', fontSize: '12px', color: 'var(--danger)' }}>{error}</p>}
         <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
-          <button onClick={onCancel} style={{ flex: 1, padding: '9px 0', borderRadius: '9px', border: '1px solid #30363d', background: '#21262d', color: '#c9d1d9', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+          <button onClick={onCancel} style={{ flex: 1, padding: '9px 0', borderRadius: '9px', border: '1px solid var(--line-strong)', background: 'var(--surface-2)', color: 'var(--text)', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
           {/* PBKDF2 at 210k iterations takes a visible moment, so the button
               reports that it is working instead of appearing to swallow the tap
               and inviting a second press on top of the first. */}
-          <button onClick={() => void submit()} disabled={pin.length < 4 || busy} style={{ flex: 1, padding: '9px 0', borderRadius: '9px', border: 'none', background: pin.length >= 4 && !busy ? '#ef4444' : '#3a3f46', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: pin.length >= 4 && !busy ? 'pointer' : 'default' }}>{busy ? 'Checking…' : 'Unlock'}</button>
+          <button onClick={() => void submit()} disabled={pin.length < 4 || busy} style={{ flex: 1, padding: '9px 0', borderRadius: '9px', border: 'none', background: pin.length >= 4 && !busy ? 'var(--danger)' : 'var(--surface-3)', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: pin.length >= 4 && !busy ? 'pointer' : 'default' }}>{busy ? 'Checking…' : 'Unlock'}</button>
         </div>
       </section>
     </div>
@@ -792,7 +792,14 @@ const App: React.FC = () => {
           ]);
           if (active) {
             setDiscoverItems(uniqueMedia([...tmdb, ...imdx, ...anime, ...stremio]));
-            setDiscoverHasMore(tmdb.length >= 16 || anime.length >= 20 || imdx.length >= 12);
+            // Only sources the active filter still shows may keep "Load more"
+            // alive; otherwise the button pages in results the filter hides.
+            const source = discoverFilters.source;
+            setDiscoverHasMore(
+              ((source === 'all' || source === 'tmdb') && tmdb.length >= 16)
+              || ((source === 'all' || source === 'imdx') && imdx.length >= 12)
+              || ((source === 'all' || source === 'stremio') && anime.length >= 20),
+            );
             setDiscoverExtras({ music: musicTracks, books: bookHits });
           }
         } else if (discoverFilters.source === 'imdx' && imdxService.isEnabled(settings.imdx)) {
@@ -850,14 +857,23 @@ const App: React.FC = () => {
     try {
       const term = query.trim();
       if (term) {
+        // Page only the sources the active filter displays.
+        const source = discoverFilters.source;
         const [tmdb, anime] = await Promise.all([
-          tmdbReady ? tmdbService.search(term, nextPage).catch(() => []) : Promise.resolve([]),
-          animeService.search(term, nextPage, 20).then((result) => result.items).catch(() => []),
+          tmdbReady && (source === 'all' || source === 'tmdb')
+            ? tmdbService.search(term, nextPage).catch(() => [])
+            : Promise.resolve([]),
+          source === 'all' || source === 'stremio'
+            ? animeService.search(term, nextPage, 20).then((result) => result.items).catch(() => [])
+            : Promise.resolve([]),
         ]);
         if (!isCurrent()) return;
         setDiscoverItems((prev) => uniqueMedia([...prev, ...tmdb, ...anime]));
         setDiscoverPage(nextPage);
-        setDiscoverHasMore(tmdb.length >= 16 || anime.length >= 20);
+        setDiscoverHasMore(
+          ((source === 'all' || source === 'tmdb') && tmdb.length >= 16)
+          || ((source === 'all' || source === 'stremio') && anime.length >= 20),
+        );
       } else {
         const more = await tmdbService.discover(discoverFilters, nextPage);
         if (!isCurrent()) return;
@@ -1019,6 +1035,18 @@ const App: React.FC = () => {
       notify(err instanceof Error ? err.message : save ? 'That title could not be saved.' : 'That title could not be opened.', 'error');
     }
   };
+
+  /**
+   * Extensions can open a title themselves (their own "next episode" or related
+   * links). The native host forwards that as a `details` event; without a
+   * subscriber it was dropped and the button looked dead. The ref keeps the
+   * subscription stable while still calling the latest openCloudStreamItem.
+   */
+  const openCloudStreamItemRef = useRef(openCloudStreamItem);
+  openCloudStreamItemRef.current = openCloudStreamItem;
+  useEffect(() => onDetailsRequested(({ apiName, url, name }) => {
+    void openCloudStreamItemRef.current({ apiName, url, name });
+  }), []);
 
   const openSources = (item: MediaItem, season?: number, episode?: number, episodeTitle?: string, retryStream?: StreamResult) => {
     // A collection from a metadata addon (TMDB Collections and the like) has no
@@ -1613,7 +1641,11 @@ const App: React.FC = () => {
         onRemoveHistory={removeHistoryEntry}
         onToggleWatchlist={(item) => toggleWatchlist(item)}
         onExplore={() => navigate('discover')}
-        onClearHistory={() => { setHistory([]); notify('Watch history cleared.'); }}
+        onClearHistory={() => {
+          if (!window.confirm('Clear your entire watch history? This cannot be undone.')) return;
+          setHistory([]);
+          notify('Watch history cleared.');
+        }}
         compact={settings.compactCards}
       />
     );
@@ -1674,6 +1706,7 @@ const App: React.FC = () => {
         onJellyfinSnapshotChange={(snapshot) => setJellyfinSnapshot(snapshot ? { ...snapshot, profileId: activeProfile.id } : null)}
         onChange={setSettings}
         onReset={() => {
+          if (!window.confirm('Reset preferences to defaults? Profiles, addons and your TMDB API key are kept. Debrid and Trakt/Simkl tokens, DNS/VPN, player and appearance settings return to defaults.')) return;
           setSettings({ ...DEFAULT_SETTINGS, tmdbApiKey: settings.tmdbApiKey || '' });
           notify('Preferences reset. Your TMDB API key was kept.', 'success');
         }}
@@ -1752,7 +1785,7 @@ const App: React.FC = () => {
         />
       )}
 
-      {embedState && <EmbedModal suspended={Boolean(player)} media={embedState.media} initialSeason={embedState.season} initialEpisode={embedState.episode} lastSource={lastSourceFor(embedState.media)} onClose={() => setEmbedState(null)} onPlay={playStreamFromEmbed} />}
+      {embedState && <EmbedModal key={JSON.stringify([embedState.media.id, embedState.season, embedState.episode])} suspended={Boolean(player)} media={embedState.media} initialSeason={embedState.season} initialEpisode={embedState.episode} lastSource={lastSourceFor(embedState.media)} onClose={() => setEmbedState(null)} onPlay={playStreamFromEmbed} />}
 
       {sourceState && (
         <SourceModal

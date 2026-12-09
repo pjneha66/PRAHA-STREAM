@@ -1,10 +1,13 @@
-import { nativeFetchText } from './androidBridge';
+import { isAndroidApp, nativeFetchText } from './androidBridge';
 import { currentWeebCentralAdultParam } from './nsfwGate';
 import type { ExtraKotatsuProvider } from './kotatsuMangaService';
 
 const BASE_URL = 'https://weebcentral.com';
 const COVER_CDN = 'https://temp.compsci88.com/cover';
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+// Browsers cannot call WeebCentral directly (Cloudflare + custom header), so
+// dev/preview route through the Vite proxy; the APK uses native fetch.
+const origin = () => (import.meta.env.DEV && !isAndroidApp() ? '' : BASE_URL);
 
 export interface MangaItem {
   id: string;
@@ -28,10 +31,11 @@ export interface MangaChapter {
   chapterNumber?: number;
 }
 
-async function fetchHtml(url: string): Promise<string> {
-  const res = await nativeFetchText(url, {
+async function fetchHtml(path: string): Promise<string> {
+  const base = origin();
+  const res = await nativeFetchText(`${base}${base ? '' : '/weebcentral'}${path}`, {
     headers: {
-      'User-Agent': USER_AGENT,
+      'User-Agent': UA,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'en-US,en;q=0.9',
       // WeebCentral is an htmx app: /search/data answers 307 to /400 without this
@@ -61,7 +65,7 @@ export class MangaService {
   static async getManga(page = 1, tag?: string): Promise<MangaItem[]> {
     try {
       const offset = (page - 1) * 32;
-      let url = `${BASE_URL}/search/data?text=&display_mode=Full+Display&sort=Popularity&order=Descending&official=Any&adult=${currentWeebCentralAdultParam()}&offset=${offset}`;
+      let url = `/search/data?text=&display_mode=Full+Display&sort=Popularity&order=Descending&official=Any&adult=${currentWeebCentralAdultParam()}&offset=${offset}`;
       if (tag) {
         url += `&included_tag=${encodeURIComponent(tag)}`;
       }
@@ -78,7 +82,7 @@ export class MangaService {
   static async searchManga(query: string, page = 1): Promise<MangaItem[]> {
     try {
       const offset = (page - 1) * 32;
-      const url = `${BASE_URL}/search/data?text=${encodeURIComponent(query)}&display_mode=Full+Display&sort=Best+Match&order=Descending&official=Any&adult=${currentWeebCentralAdultParam()}&offset=${offset}`;
+      const url = `/search/data?text=${encodeURIComponent(query)}&display_mode=Full+Display&sort=Best+Match&order=Descending&official=Any&adult=${currentWeebCentralAdultParam()}&offset=${offset}`;
       const html = await fetchHtml(url);
       return this.parseSearchResults(html);
     } catch {
@@ -135,7 +139,7 @@ export class MangaService {
    * Fetches metadata for a single manga series.
    */
   static async getSeriesDetail(seriesId: string): Promise<MangaItem> {
-    const html = await fetchHtml(`${BASE_URL}/series/${seriesId}`);
+    const html = await fetchHtml(`/series/${seriesId}`);
     let title = '';
     const h1Match = html.match(/<h1[^>]*>([^<]+)<\/h1>/i);
     if (h1Match) title = h1Match[1].trim();
@@ -167,7 +171,7 @@ export class MangaService {
    */
   static async getChapters(seriesId: string): Promise<MangaChapter[]> {
     try {
-      const html = await fetchHtml(`${BASE_URL}/series/${seriesId}/full-chapter-list`);
+      const html = await fetchHtml(`/series/${seriesId}/full-chapter-list`);
       const chapters: MangaChapter[] = [];
       const linkRegex = /<a[^>]*href="([^"]*\/chapters\/([A-Z0-9]{26})[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
       let m: RegExpExecArray | null;
@@ -206,7 +210,7 @@ export class MangaService {
    */
   static async getChapterImages(chapterId: string): Promise<string[]> {
     try {
-      const url = `${BASE_URL}/chapters/${chapterId}/images?is_prev=False&current_page=1&reading_style=long_strip`;
+      const url = `/chapters/${chapterId}/images?is_prev=False&current_page=1&reading_style=long_strip`;
       const html = await fetchHtml(url);
       const images: string[] = [];
       const imgRegex = /<img[^>]*src="([^"]+)"/gi;

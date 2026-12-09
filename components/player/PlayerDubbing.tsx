@@ -88,17 +88,25 @@ export default function PlayerDubbing({ session, nativeEngine, video, playing, r
     if (!enabled || !selected || !playing || !cue || (!voice && voiceMode === 'local')) return;
     let active = true;
     let clip: HTMLAudioElement | undefined;
+    let unduck: number | undefined;
+    let spoke = false;
     const utter = async () => {
       setError('');
       const cacheKey = `${language}:${cue}`;
       let text = translation ? translated.current.get(cacheKey) ?? cue : cue;
       if (translation && !translated.current.has(cacheKey)) {
-        text = await translatePlayerDub(cue, language, key.trim());
-        if (translated.current.size >= 300) {
-          const oldest = translated.current.keys().next().value;
-          if (oldest) translated.current.delete(oldest);
+        try {
+          text = await translatePlayerDub(cue, language, key.trim());
+          if (translated.current.size >= 300) {
+            const oldest = translated.current.keys().next().value;
+            if (oldest) translated.current.delete(oldest);
+          }
+          translated.current.set(cacheKey, text);
+        } catch (cause) {
+          // A failed translation must not silence the dub: speak the original.
+          if (active) setError(cause instanceof Error ? cause.message : 'Could not translate this subtitle.');
+          text = cue;
         }
-        translated.current.set(cacheKey, text);
       }
       if (!active) return;
       if (voiceMode !== 'local') {
@@ -130,7 +138,15 @@ export default function PlayerDubbing({ session, nativeEngine, video, playing, r
       if (!active || !voice) return;
       ducked.current = true;
       void duck(true, volume.current);
-      speakDub(voice, { start: 0, end: Math.max(1, text.split(/\s+/).length / 2.6), text }, language, rate);
+      const cueEnd = Math.max(1, text.split(/\s+/).length / 2.6);
+      spoke = true;
+      speakDub(voice, { start: 0, end: cueEnd, text }, language, rate);
+      // Device TTS has no "ended" event: restore the volume on an estimate.
+      unduck = window.setTimeout(() => {
+        if (!active || !ducked.current) return;
+        ducked.current = false;
+        void duck(false, volume.current);
+      }, (cueEnd / Math.min(2, Math.max(0.8, rate)) + 0.4) * 1000);
     };
     void utter().catch((cause: unknown) => {
       if (active) {
@@ -141,10 +157,12 @@ export default function PlayerDubbing({ session, nativeEngine, video, playing, r
     });
     return () => {
       active = false;
+      window.clearTimeout(unduck);
       clip?.pause();
+      // Stop the previous line even when its own unduck timer already fired.
+      if (spoke) stopDub();
       if (ducked.current) {
         ducked.current = false;
-        stopDub();
         void duck(false, volume.current);
       }
     };

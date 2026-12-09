@@ -694,9 +694,9 @@ export async function fetchYoutubeDetail(videoId: string): Promise<YtDetail> {
 
 /** NTS Radio's public relay — used for the always-on radio in the Flow tab. */
 export const FLOW_RADIO = {
-  name: 'NTS Radio · Flow picks',
+  name: 'NTS Radio · MeeTube picks',
   url: INTERNET_RADIO_URL,
-  description: 'A continuous, account-free radio stream that keeps the Flow tab playing even when YouTube is unreachable.',
+  description: 'A continuous, account-free radio stream that keeps MeeTube playing even when YouTube is unreachable.',
 };
 
 /* ------------------------------------------------------------------ *

@@ -99,6 +99,12 @@ class MpvEngine {
    * later property change was then delivered twice.
    */
   private initializing: Promise<boolean> | null = null;
+  /**
+   * Bumped by `destroy()`. `doInitialize` checks it after every await: a
+   * session stopped mid-initialisation must not finish by marking the engine
+   * ready against a core that was already destroyed.
+   */
+  private generation = 0;
   private listenerHandles: Array<{ remove: () => Promise<void> | void }> = [];
   private surfaceElement: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -124,11 +130,12 @@ class MpvEngine {
   }
 
   private async doInitialize(): Promise<boolean> {
+    const generation = this.generation;
     // Hardware decoding is what the native plugin's `vo=mediacodec` path
     // requires; a plugin built without it starts on the GL chain instead.
     await PrahaMpv.initialize({ hardwareDecoding: true });
 
-    this.listenerHandles = [
+    const handles = [
       await PrahaMpv.addListener('propertyChange', (event) => {
         this.applyProperty(event.name, event.value);
       }),
@@ -148,6 +155,15 @@ class MpvEngine {
         console.warn('[mpv]', event.message);
       }),
     ];
+    // A stop landed while the listeners were being registered: remove them and
+    // report failure rather than leaving a ready engine pointing at a dead core.
+    if (generation !== this.generation) {
+      for (const handle of handles) {
+        try { await handle.remove(); } catch { /* gone with the core */ }
+      }
+      return false;
+    }
+    this.listenerHandles = handles;
 
     // Queue property subscriptions together so cold start does not wait on a
     // separate WebView round trip for every property.
@@ -155,6 +171,7 @@ class MpvEngine {
       PrahaMpv.observe({ name, format }).catch(() => undefined),
     ));
 
+    if (generation !== this.generation) return false;
     this.ready = true;
     return true;
   }
@@ -381,6 +398,9 @@ class MpvEngine {
   }
 
   async destroy(): Promise<void> {
+    // Invalidate any in-flight initialisation first: a session stopped mid-init
+    // has no listener handles to remove yet, so the ready check alone misses it.
+    this.generation += 1;
     if (!this.ready && !this.initializing) return;
     this.ready = false;
     // The listener handles belong to the plugin instance, not to the native

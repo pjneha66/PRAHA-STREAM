@@ -18,7 +18,10 @@ import './novels-view.css';
 
 function getSavedChapter(novel: Novel) {
   try {
-    return JSON.parse(localStorage.getItem(`praha.novel.chapter:${novel.url}`) || 'null') as { url: string; page: number } | null;
+    const parsed = JSON.parse(localStorage.getItem(`praha.novel.chapter:${novel.url}`) || 'null') as { url?: unknown; page?: unknown } | null;
+    if (!parsed || typeof parsed.url !== 'string' || typeof parsed.page !== 'number'
+      || !Number.isSafeInteger(parsed.page) || parsed.page < 1) return null;
+    return { url: parsed.url, page: parsed.page };
   } catch { return null; }
 }
 
@@ -47,6 +50,9 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
   const [chapterError, setChapterError] = useState('');
   const [zoom, setZoom] = useState(1);
   const reader = useRef<HTMLElement>(null);
+  /** Chapter edge to open once the next chapter group finishes loading. */
+  const pendingEdge = useRef<'first' | 'last' | null>(null);
+  const adultModeRef = useRef(adultMode);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +72,16 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     return () => { active = false; };
   }, [source, search, page, adultMode]);
 
+  // A content-mode change invalidates the accumulated pages; start over from
+  // page 1 so page N of the new mode never appends onto the old list.
+  useEffect(() => {
+    if (adultModeRef.current === adultMode) return;
+    adultModeRef.current = adultMode;
+    setItems([]);
+    setPage(1);
+    setHasMore(false);
+  }, [adultMode]);
+
   useEffect(() => {
     if (!selected) return;
     let active = true;
@@ -78,10 +94,23 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
         : loadNovelChapters(selected, chapterPage);
     loader.then((result) => {
       if (!active) return;
+      // A remembered page group can disappear when a source re-paginates.
+      if (result.pageCount > 0 && chapterPage > result.pageCount) {
+        setChapterPage(result.pageCount);
+        return;
+      }
       setChapters(result.items);
       setChapterPages(result.pageCount);
+      if (pendingEdge.current && result.items.length) {
+        setChapterIndex(pendingEdge.current === 'first' ? 0 : result.items.length - 1);
+        if (reader.current) reader.current.scrollTop = 0;
+      }
+      pendingEdge.current = null;
       if (!result.items.length) setChapterError('This novel has no readable chapters.');
-    }).catch(() => { if (active) setChapterError('Could not load the chapters.'); });
+    }).catch(() => {
+      pendingEdge.current = null;
+      if (active) setChapterError('Could not load the chapters.');
+    });
     return () => { active = false; };
   }, [selected, chapterPage, adultMode]);
 
@@ -105,7 +134,24 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     return () => { active = false; };
   }, [chapter, selected, chapterPage, adultMode]);
 
+  // Escape backs out one level: reader → chapter list → closed dialog.
+  useEffect(() => {
+    if (!selected) return;
+    document.body.classList.add('modal-open');
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (chapterIndex !== null) setChapterIndex(null);
+      else setSelected(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.classList.remove('modal-open');
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [selected, chapterIndex]);
+
   const openNovel = (novel: Novel) => {
+    pendingEdge.current = null;
     setError('');
     setChapters([]);
     setChapterError('');
@@ -159,9 +205,9 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
       {selected && createPortal(
         <div className="novel-dialog" role="dialog" aria-modal="true" aria-label={selected.title}>
           <header>
-            {chapter && <button type="button" className="icon-button" onClick={() => setChapterIndex(null)} aria-label="Back to chapters"><ChevronLeft size={18} /></button>}
+            {chapter && <button type="button" className="icon-button" data-android-back onClick={() => setChapterIndex(null)} aria-label="Back to chapters"><ChevronLeft size={18} /></button>}
             <h2>{chapter?.title || selected.title}</h2>
-            <button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="Close novel"><X size={18} /></button>
+            <button type="button" className="icon-button" data-android-back={chapter ? undefined : ''} onClick={() => setSelected(null)} aria-label="Close novel"><X size={18} /></button>
           </header>
           {chapter && chapterIndex !== null ? (
             <>
@@ -169,9 +215,17 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
                 {chapterError ? <p role="alert">{chapterError}</p> : paragraphs.length ? paragraphs.map((text, index) => <p key={index}>{text}</p>) : <p role="status">Loading chapter…</p>}
               </article>
               <footer>
-                <button type="button" className="icon-button" disabled={chapterIndex === 0} onClick={() => setChapterIndex(chapterIndex - 1)} aria-label="Previous chapter"><ChevronLeft size={18} /></button>
+                <button type="button" className="icon-button" disabled={chapterIndex === 0 && chapterPage === 1}
+                  onClick={() => {
+                    if (chapterIndex > 0) setChapterIndex(chapterIndex - 1);
+                    else if (chapterPage > 1) { pendingEdge.current = 'last'; setChapterPage(chapterPage - 1); }
+                  }} aria-label="Previous chapter"><ChevronLeft size={18} /></button>
                 <ReaderZoomControls zoom={zoom} onChange={setZoom} />
-                <button type="button" className="icon-button" disabled={chapterIndex === chapters.length - 1} onClick={() => setChapterIndex(chapterIndex + 1)} aria-label="Next chapter"><ChevronRight size={18} /></button>
+                <button type="button" className="icon-button" disabled={chapterIndex === chapters.length - 1 && chapterPage === chapterPages}
+                  onClick={() => {
+                    if (chapterIndex < chapters.length - 1) setChapterIndex(chapterIndex + 1);
+                    else if (chapterPage < chapterPages) { pendingEdge.current = 'first'; setChapterPage(chapterPage + 1); }
+                  }} aria-label="Next chapter"><ChevronRight size={18} /></button>
               </footer>
             </>
           ) : (

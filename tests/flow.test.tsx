@@ -75,20 +75,22 @@ describe('Flow tab link parsing', () => {
     const stream = youtubeStream(video);
     expect(stream.ytId).toBe('abc12345678');
     expect(stream.externalUrl).toBe('https://www.youtube.com/watch?v=abc12345678');
-    expect(stream.sourceName).toBe('YouTube · Flow');
+    expect(stream.sourceName).toBe('YouTube · MeeTube');
   });
 });
 
 describe('Flow tab UI smoke render', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('renders the YouTube-style shell with rail, mode switch and upstream project links', () => {
+  it('renders the MeeTube glass shell with rail, mode switch and upstream project links', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
     const html = renderToStaticMarkup(
       <FlowView onPlay={() => undefined} onEmbed={() => undefined} />,
     );
     expect(html).toContain('yt-topbar');
     expect(html).toContain('yt-rail');
+    expect(html).toContain('yt-glass');
+    expect(html).toContain('MeeTube');
     expect(html).toContain('aria-label="Player settings"');
     for (const label of ['Home', 'Search', 'YouTube', 'Music', 'Channels']) expect(html).toContain(label);
     expect(html).toContain('role="tablist"');

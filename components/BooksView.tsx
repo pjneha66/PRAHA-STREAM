@@ -269,6 +269,22 @@ const BooksView: React.FC<ReadingLibraryProps & { compact?: boolean; prefillQuer
     setSelected(null);
   };
 
+  // Keep the catalog from scrolling behind the sheet, and let Escape close it.
+  // The in-app reader (ArchiveReader) has its own Escape handler; skip while it
+  // is open so one key press backs out one layer.
+  useEffect(() => {
+    if (!selected && !readerItem) return;
+    document.body.classList.add('modal-open');
+    return () => document.body.classList.remove('modal-open');
+  }, [selected, readerItem]);
+  useEffect(() => {
+    if (!selected || readerItem) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeItem(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, readerItem]);
+
   const bookFromContinue = (entry: ContinueEntry): BookItem => {
     const payload = (entry.payload || {}) as Partial<BookItem>;
     return {

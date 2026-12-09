@@ -73,6 +73,8 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
   const [providerFilter, setProviderFilter] = useState('');
   const [searchBatches, setSearchBatches] = useState<CloudStreamSearchBatch[]>([]);
   const [searching, setSearching] = useState(false);
+  /** Same stale-response guard as home: Enter can fire a second search while the first is in flight. */
+  const searchRequestRef = useRef(0);
 
   const [home, setHome] = useState<CloudStreamHomeSection[]>([]);
   const [homeLoading, setHomeLoading] = useState(false);
@@ -98,17 +100,6 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
   }, [available]);
 
   useEffect(() => { void reload(); }, [reload]);
-
-  // The picker installs on a background thread, so its outcome arrives later.
-  useEffect(() => onInstallFinished((event) => {
-    setBusy('');
-    if (event.ok) {
-      notify('Extension installed from file.', 'success');
-      void reload();
-    } else {
-      notify(event.message || 'The package could not be installed.', 'error');
-    }
-  }), [notify, reload]);
 
   // A cancelled picker sends no event, so clearing on refocus keeps the button
   // from staying in its spinner state forever.
@@ -178,6 +169,30 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     void loadHome();
   }, [section, loadHome, plugins, providerFilter]);
 
+  /**
+   * Runs after anything that changes the installed extensions. Browse has to be
+   * reloaded too — the automatic load is keyed on the provider filter, so a new
+   * extension's catalogs would otherwise be missing until a manual Refresh — and
+   * the cached repository lists are dropped because their installed/update flags
+   * no longer match the device.
+   */
+  const refreshAfterInstallChange = useCallback(async () => {
+    setRepoPlugins({});
+    await reload();
+    await loadHome();
+  }, [reload, loadHome]);
+
+  // The picker installs on a background thread, so its outcome arrives later.
+  useEffect(() => onInstallFinished((event) => {
+    setBusy('');
+    if (event.ok) {
+      notify('Extension installed from file.', 'success');
+      void refreshAfterInstallChange();
+    } else {
+      notify(event.message || 'The package could not be installed.', 'error');
+    }
+  }), [notify, refreshAfterInstallChange]);
+
   const handleAddRepository = async (event: React.FormEvent) => {
     event.preventDefault();
     const input = repoUrl.trim();
@@ -204,6 +219,8 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     setBusy(`remove:${repo.url}`);
     try {
       await removeRepository(repo.url);
+      // Re-adding the same URL later must not show this session's cached list.
+      setRepoPlugins((current) => { const next = { ...current }; delete next[repo.url]; return next; });
       await reload();
       notify(`${repo.name} removed. Installed extensions from it were kept.`);
     } catch (err) {
@@ -234,13 +251,13 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     try {
       const ok = await installPlugin(repo.url, plugin.internalName);
       if (!ok) throw new Error(`${plugin.name} failed to load.`);
-      await reload();
-      setRepoPlugins((current) => ({
-        ...current,
-        [repo.url]: (current[repo.url] ?? []).map((entry) => entry.internalName === plugin.internalName
-          ? { ...entry, installed: true, installedVersion: entry.version, updateAvailable: false }
-          : entry),
-      }));
+      await refreshAfterInstallChange();
+      // The refresh dropped the cached list; refill it when this repository is
+      // the one on screen so its rows do not show a loading placeholder.
+      if (expanded === repo.url) {
+        const list = await getRepositoryPlugins(repo.url).catch(() => undefined);
+        if (list) setRepoPlugins((current) => ({ ...current, [repo.url]: list }));
+      }
       notify(`${plugin.name} installed.`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : `${plugin.name} could not be installed.`, 'error');
@@ -253,7 +270,7 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     setBusy(`uninstall:${plugin.internalName}`);
     try {
       await uninstallPlugin(plugin.internalName);
-      await reload();
+      await refreshAfterInstallChange();
       notify(`${plugin.name} removed.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'The extension could not be removed.', 'error');
@@ -266,7 +283,7 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     setBusy('update-all');
     try {
       const updated = await updatePlugins();
-      await reload();
+      await refreshAfterInstallChange();
       notify(updated.length ? `Updated ${updated.length} extension${updated.length === 1 ? '' : 's'}.` : 'Everything is already up to date.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Update failed.', 'error');
@@ -279,7 +296,7 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     setBusy('install-missing');
     try {
       const installed = await installMissing(true);
-      await reload();
+      await refreshAfterInstallChange();
       notify(installed.length ? `Installed ${installed.length} extension${installed.length === 1 ? '' : 's'}.` : 'No new extensions were available.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Install failed.', 'error');
@@ -305,14 +322,18 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     event.preventDefault();
     const term = query.trim();
     if (!term) return;
+    // Enter submits the form even while the button is disabled, so a second
+    // search can start before the first answers; only the newest may write.
+    const request = ++searchRequestRef.current;
     setSearching(true);
     setError('');
     try {
-      setSearchBatches(await search(term, providerFilter ? [providerFilter] : undefined));
+      const batches = await search(term, providerFilter ? [providerFilter] : undefined);
+      if (request === searchRequestRef.current) setSearchBatches(batches);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Search failed.', 'error');
+      if (request === searchRequestRef.current) notify(err instanceof Error ? err.message : 'Search failed.', 'error');
     } finally {
-      setSearching(false);
+      if (request === searchRequestRef.current) setSearching(false);
     }
   };
 
@@ -326,6 +347,9 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
     setProviderFilter(name);
     setHome([]);
     setSearchBatches([]);
+    // A search still in flight for the old filter must not repopulate the list.
+    searchRequestRef.current += 1;
+    setSearching(false);
     requestedFilterRef.current = null;
   };
 
@@ -338,6 +362,8 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
       await loadHome();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not save that catalog.', 'error');
+      // The optimistic flip above is now a lie; the host's rows are the truth.
+      void loadHome();
     }
   };
 
@@ -457,7 +483,14 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
                   <h2>Results</h2>
                   <p>{totalResults} across {visibleBatches.filter((batch) => batch.items.length).length} provider{visibleBatches.filter((batch) => batch.items.length).length === 1 ? '' : 's'}</p>
                 </div>
-                <button className="button button-secondary button-small" onClick={() => { setSearchBatches([]); setQuery(''); }}>
+                <button className="button button-secondary button-small" onClick={() => {
+                  // Invalidate a search still in flight; otherwise its answer
+                  // repopulates the list the user just cleared.
+                  searchRequestRef.current += 1;
+                  setSearching(false);
+                  setSearchBatches([]);
+                  setQuery('');
+                }}>
                   Clear
                 </button>
               </div>
@@ -498,8 +531,10 @@ const CloudStreamView: React.FC<CloudStreamViewProps> = ({ onOpenItem, onSaveIte
               {homeLoading && !home.length && (
                 <p className="cloudstream-loading"><Loader2 size={15} className="spin" /> Reading catalogs…</p>
               )}
-              {home.map((row) => (
-                <section className="cloudstream-batch" key={`${row.apiName}:${row.section}`}>
+              {home.map((row, rowIndex) => (
+                // A catalog may return several lists under one section name, so
+                // the index is part of the key; api:section alone collided.
+                <section className="cloudstream-batch" key={`${row.apiName}:${row.section}:${rowIndex}`}>
                   <div className="cloudstream-row-head">
                     <div><h2>{row.name}</h2><p>{row.apiName}</p></div>
                     <label className="cloudstream-toggle" title={row.enabled === false ? 'Show this row' : 'Hide this row'}>

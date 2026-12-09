@@ -20,6 +20,22 @@ export function parseDubCues(raw: string): DubCue[] {
   }).sort((a, b) => a.start - b.start);
 }
 
+/**
+ * Google Translate v2 HTML-escapes its output even for `format: "text"`, so
+ * `&#39;` and `&quot;` would otherwise be spoken and shown literally.
+ */
+function decodeTranslation(value: string): string {
+  return value
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
 export async function translateDubCues(cues: DubCue[], target: string, key: string): Promise<DubCue[]> {
   const translations = new Map<string, string>();
   const unique = [...new Set(cues.map((cue) => cue.text))];
@@ -33,7 +49,7 @@ export async function translateDubCues(cues: DubCue[], target: string, key: stri
     if (!response.ok) throw new Error(`Google Translate returned HTTP ${response.status}.`);
     const values = JSON.parse(response.data).data?.translations;
     if (!Array.isArray(values) || values.length !== q.length) throw new Error('Google Translate returned an incomplete translation.');
-    q.forEach((line, index) => translations.set(line, values[index].translatedText));
+    q.forEach((line, index) => translations.set(line, decodeTranslation(String(values[index]?.translatedText ?? line))));
   }
   return cues.map((cue) => ({ ...cue, text: translations.get(cue.text) ?? cue.text }));
 }

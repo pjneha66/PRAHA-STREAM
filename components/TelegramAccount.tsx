@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { prahaRpc } from '../services/androidBridge';
 
 interface AccountState {
@@ -28,18 +28,26 @@ export default function TelegramAccount({ profileId }: { profileId: string }) {
   const [videos, setVideos] = useState<AccountVideo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [opening, setOpening] = useState('');
+  const browseRequestRef = useRef(0);
 
   useEffect(() => {
     let active = true;
     let timer: number;
     const refresh = async () => {
+      let state = 'unsupported';
       try {
-        const state = await prahaRpc<AccountState>('telegramAccountStatus', [profileId]);
-        if (active) setAccount(state);
+        const next = await prahaRpc<AccountState>('telegramAccountStatus', [profileId]);
+        state = next.state;
+        if (active) setAccount(next);
       } catch {
         if (active) setAccount({ state: 'unsupported' });
       } finally {
-        if (active) timer = window.setTimeout(refresh, 1300);
+        // These states cannot change without a profile switch (this component
+        // is keyed by profile), so polling them forever only burns battery.
+        if (active && state !== 'unsupported' && state !== 'otherProfile') {
+          timer = window.setTimeout(refresh, 1300);
+        }
       }
     };
     void refresh();
@@ -63,19 +71,23 @@ export default function TelegramAccount({ profileId }: { profileId: string }) {
 
   async function browse(target: string, term = '', before = '') {
     if (loading || !target) return;
+    const request = ++browseRequestRef.current;
     setError('');
     setLoading(true);
     try {
       const page = await prahaRpc<{ videos: AccountVideo[]; before: string }>('telegramAccountVideos',
         [profileId, target.trim(), before, term], 30000);
+      if (request !== browseRequestRef.current) return;
       setChat(target.trim());
       setQuery(term);
       setCursor(page.before !== '0' && page.before !== before ? page.before : '');
       setVideos((old) => before ? [...old, ...page.videos.filter((next) => !old.some((item) => item.message === next.message))] : page.videos);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load videos for this chat.');
+      if (request === browseRequestRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load videos for this chat.');
+      }
     } finally {
-      setLoading(false);
+      if (request === browseRequestRef.current) setLoading(false);
     }
   }
 
@@ -119,7 +131,12 @@ export default function TelegramAccount({ profileId }: { profileId: string }) {
       <form className="install-form" onSubmit={(event) => {
         event.preventDefault();
         const target = new FormData(event.currentTarget).get('username')?.toString().trim();
-        if (target && /^@?[a-z\d_]{3,64}$/i.test(target)) void browse(target);
+        if (!target) return;
+        if (!/^@?[a-z\d_]{3,64}$/i.test(target)) {
+          setError('Enter a public channel like @name.');
+          return;
+        }
+        void browse(target);
       }}>
         <div><input name="username" aria-label="Telegram public username" placeholder="@channel" required /></div>
         <button className="button button-primary" disabled={loading}>Open channel</button>
@@ -138,11 +155,13 @@ export default function TelegramAccount({ profileId }: { profileId: string }) {
           {video.poster?.startsWith('data:image/') && <img src={video.poster} alt="" loading="lazy" />}
           <h3>{video.title}</h3>
           {!!video.duration && <p>{Math.floor(video.duration / 60)}:{String(video.duration % 60).padStart(2, '0')}</p>}
-          <button type="button" className="button button-primary" onClick={() => {
+          <button type="button" className="button button-primary" disabled={opening === video.message} onClick={() => {
             setError('');
+            setOpening(video.message);
             void prahaRpc('telegramAccountPlay', [profileId, video.chat, video.message], 20000)
-              .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Could not open this video.'));
-          }}>Play video</button>
+              .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Could not open this video.'))
+              .finally(() => setOpening(''));
+          }}>{opening === video.message ? 'Opening…' : 'Play video'}</button>
         </article>)}
       </div>
       {cursor && <button type="button" className="button button-secondary" disabled={loading} onClick={() => void browse(chat, query, cursor)}>Older videos</button>}

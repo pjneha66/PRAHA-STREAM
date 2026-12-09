@@ -58,6 +58,11 @@ class Media3Engine {
   private ready = false;
   /** In-flight initialisation, shared by concurrent callers. See `initialize`. */
   private initializing: Promise<boolean> | null = null;
+  /**
+   * Bumped by `destroy()`. `doInitialize` checks it after every await, so a
+   * session stopped mid-initialisation cannot finish on a destroyed player.
+   */
+  private generation = 0;
   private listenerHandles: Array<{ remove: () => Promise<void> | void }> = [];
   private element: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -84,9 +89,10 @@ class Media3Engine {
   }
 
   private async doInitialize(): Promise<boolean> {
+    const generation = this.generation;
     await PrahaMedia3.initialize();
 
-    this.listenerHandles = [
+    const handles = [
       await PrahaMedia3.addListener('progress', (event) => {
         this.patch({
           positionMs: event.positionMs,
@@ -116,6 +122,15 @@ class Media3Engine {
         this.patch({ width: event.width, height: event.height });
       }),
     ];
+    // A stop landed while the listeners were being registered: remove them and
+    // report failure rather than marking a destroyed player ready.
+    if (generation !== this.generation) {
+      for (const handle of handles) {
+        try { await handle.remove(); } catch { /* gone with the player */ }
+      }
+      return false;
+    }
+    this.listenerHandles = handles;
 
     this.ready = true;
     return true;
@@ -326,6 +341,9 @@ class Media3Engine {
   }
 
   async destroy(): Promise<void> {
+    // Tells an in-flight `doInitialize` that its listeners belong to a session
+    // that no longer exists; it removes them instead of marking itself ready.
+    this.generation += 1;
     if (!this.ready && !this.initializing) return;
     this.ready = false;
     // Plugin listeners outlive the native player, so they are removed here;

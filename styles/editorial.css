@@ -1,0 +1,476 @@
+/* ================= Editorial skin — minimal, Apple TV+-style ==============
+   Loaded after index.css so it wins the cascade without editing the legacy
+   sheet. Design intent: a neutral near-black canvas for every theme, hairline
+   surfaces, system typography, monochrome primary actions and pill controls.
+   Theme accents still drive active states, progress and focus rings, but the
+   base neutrals are unified so all four colour palettes read editorially. */
+
+/* ---- 1. Tokens ----------------------------------------------------------
+   `:root[data-theme]` matches any theme at the same specificity as the theme
+   blocks in index.css but later in the cascade, so it wins. Light mode is
+   excluded because it intentionally inverts the neutrals. */
+:root,
+:root[data-theme]:not([data-theme='light']) {
+  --bg: #050506;
+  --bg-soft: #0c0c0e;
+  --surface: #131316;
+  --surface-2: #1a1a1e;
+  --surface-3: #232329;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --text: #f5f5f7;
+  --muted: #8e8e93;
+  --muted-2: #636366;
+
+  --ed-radius: 16px;
+  --ed-radius-sm: 12px;
+  --ed-radius-pill: 999px;
+  --ed-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
+    'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+html { background: var(--bg); }
+::selection { background: rgba(var(--accent-rgb), 0.25); color: var(--text); }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(255, 255, 255, 0.16); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- 2. Typography ------------------------------------------------------ */
+.hero h1,
+.details-title,
+.page-heading h1,
+.extension-hero h1 {
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+.section-heading h2 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.section-heading p { color: var(--muted); }
+.hero-eyebrow,
+.page-kicker {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+.hero-eyebrow > span { background: rgba(255, 255, 255, 0.45); }
+
+/* ---- 3. Buttons & controls ---------------------------------------------- */
+.button {
+  border-radius: var(--ed-radius-pill);
+  font-weight: 650;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+.button-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+.button-primary:hover {
+  background: color-mix(in srgb, var(--accent) 86%, white);
+  box-shadow: none;
+}
+.button-glass {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+.button-glass:hover { background: rgba(255, 255, 255, 0.14); }
+.button-secondary {
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+.button-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+/* Segmented tabs (calendar, telegram, extensions) flag selection via
+   aria-pressed only; without this they all looked identical. */
+.button[aria-pressed="true"]:not(:disabled) {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+.button[aria-pressed="true"]:not(:disabled):hover { background: var(--text); }
+.button-light { background: #f5f5f7; color: #0a0a0c; }
+.button-light:hover { background: #ffffff; }
+.text-button { color: var(--muted); font-weight: 600; }
+.text-button:hover { color: var(--text); }
+/* Dubbing's native file pickers are labels dressed as buttons. */
+.dub-file { position: relative; cursor: pointer; max-width: min(100%, 360px); }
+.dub-file-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dub-file input:disabled,
+.dub-file:has(input:disabled) { opacity: 0.55; cursor: default; }
+
+.filter-pills button,
+.quality-filters button {
+  border: 1px solid transparent;
+  border-radius: var(--ed-radius-pill);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+}
+.filter-pills button:hover,
+.quality-filters button:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); }
+.filter-pills button.active,
+.quality-filters button.active {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+.icon-button {
+  border-radius: var(--ed-radius-pill);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* ---- 4. App shell / sidebar --------------------------------------------- */
+.sidebar {
+  background: #000;
+  border-right: 1px solid var(--line);
+}
+.brand-mark {
+  background: #f5f5f7;
+  box-shadow: none;
+  transform: none;
+  border-radius: 9px;
+}
+.brand-mark::before {
+  border-left-color: #050506;
+  transform: none;
+}
+.brand-mark > span { border-color: rgba(0, 0, 0, 0.12); }
+.brand-word { font-weight: 700; letter-spacing: 0.14em; }
+.brand-word > span { letter-spacing: 0.3em; color: var(--muted); }
+
+.nav-label { color: var(--muted-2); letter-spacing: 0.16em; }
+.nav-item {
+  border-radius: 10px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.nav-item:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.nav-item.active {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+.nav-item.active::before { display: none; }
+.nav-item.active .nav-count { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+
+.source-mini-card {
+  border: 1px solid var(--line);
+  border-radius: var(--ed-radius);
+  background: var(--surface);
+}
+.source-mini-card .source-mini-icon { color: var(--text); }
+.profile-chip { border-radius: var(--ed-radius); }
+.profile-chip:hover { background: rgba(255, 255, 255, 0.05); }
+.profile-popover {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--ed-radius);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+/* ---- 5. Top bar ---------------------------------------------------------- */
+.topbar {
+  height: 72px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(5, 5, 6, 0.78);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+}
+.global-search {
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--ed-radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+}
+.global-search:focus-within { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.1); }
+.global-search svg { color: var(--muted); }
+.global-search input { color: var(--text); }
+.global-search input::placeholder { color: var(--muted); }
+.global-search kbd {
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+}
+.search-clear { color: var(--muted); }
+.top-source-button {
+  border: 1px solid var(--line);
+  border-radius: var(--ed-radius-pill);
+  background: transparent;
+  color: var(--muted);
+}
+.top-source-button:hover { border-color: var(--line-strong); color: var(--text); }
+.top-source-button .status-dot { background: #30d158; box-shadow: none; }
+.top-avatar-btn { border-radius: 50%; }
+.top-avatar-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.main-content { padding: 0 28px 72px; }
+
+/* ---- 6. Hero ------------------------------------------------------------- */
+.hero {
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: #0a0a0c;
+  margin-top: 18px;
+}
+.hero-overlay {
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.6) 42%, rgba(0, 0, 0, 0.05) 78%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.25) 52%, rgba(0, 0, 0, 0.05) 100%);
+}
+/* Onboarding/loading heroes have no artwork, so the fixed hero height leaves
+   a large dead band above the copy. Let their content define the height. */
+.hero-empty,
+.hero-loading { height: auto; min-height: 360px; }
+.hero-content { padding: 48px 0 52px 48px; }
+.hero h1 { text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35); }
+.hero-content > p { color: rgba(235, 235, 240, 0.78); }
+.hero-meta { color: rgba(255, 255, 255, 0.72); }
+.hero-rating { color: var(--text); }
+.maturity-badge { border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 5px; }
+.hero-save {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.hero-save:hover,
+.hero-save.saved { border-color: rgba(255, 255, 255, 0.4); color: var(--text); }
+.hero-pagination button,
+.row-controls button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+.hero-pagination button:hover,
+.row-controls button:hover { background: rgba(255, 255, 255, 0.16); }
+.hero-dots button { background: rgba(255, 255, 255, 0.28); }
+.hero-dots button.active { background: var(--text); }
+
+.genre-list span {
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--ed-radius-pill);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---- 7. Cards & rows ------------------------------------------------------ */
+.poster-button { border-radius: 14px; background: var(--surface); }
+.poster-button:hover,
+.media-card:hover .poster-button {
+  border-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-3px);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+}
+.poster-play { background: var(--text); color: #0a0a0c; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.rating-badge {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--text);
+}
+.watchlist-button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--ed-radius-pill);
+  background: rgba(0, 0, 0, 0.5);
+}
+.watchlist-button:hover,
+.watchlist-button.selected { color: var(--text); background: rgba(0, 0, 0, 0.78); }
+.media-card-copy strong { font-weight: 600; color: var(--text); }
+.media-card-copy > span { color: var(--muted); }
+.artwork-fallback {
+  background: linear-gradient(145deg, #1c1c20, #0d0d0f);
+  color: var(--muted);
+}
+
+.continue-art { border-radius: 14px; }
+.continue-play {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.progress-track { background: rgba(255, 255, 255, 0.14); }
+.progress-track > span { background: var(--text); }
+.continue-copy strong { font-weight: 600; }
+.continue-timestamp {
+  border-radius: var(--ed-radius-pill);
+  background: rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.continue-remove { border-radius: 50%; background: rgba(0, 0, 0, 0.55); }
+
+.media-skeleton > span,
+.media-skeleton i { background: linear-gradient(100deg, #121215 20%, #1c1c21 40%, #121215 60%); }
+
+/* ---- 8. Banners, notices, empty states ------------------------------------ */
+.source-banner {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+}
+.source-banner::after { display: none; }
+.source-banner-icon {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+.source-banner-copy > div > span { color: var(--muted); letter-spacing: 0.16em; }
+.source-banner-action i.online { background: #30d158; }
+.source-banner-action > span { color: var(--muted); }
+
+.empty-state {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+}
+.empty-state > span:first-child {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+.home-row-settings,
+.home-cache-notice {
+  border: 1px solid var(--line);
+  border-radius: var(--ed-radius);
+  background: var(--surface);
+}
+
+/* The legacy rule made each <li> a flex row, so every inline text run became
+   its own column and the step sentences wrapped into stripes. */
+.tmdb-setup { border-color: var(--line); background: var(--surface); }
+.tmdb-steps li { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.tmdb-steps b { margin-right: 4px; color: var(--text); }
+.tmdb-steps em { color: var(--text); }
+
+/* Live TV empty states: legacy icon sizing leaked into the Retry button, and
+   the legacy navy fill clashes with the neutral palette. */
+.ltv-empty-state > svg { color: var(--muted-2); }
+.ltv-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  border-radius: var(--ed-radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 0.2s var(--ed-ease);
+}
+.ltv-secondary:hover { background: rgba(255, 255, 255, 0.14); }
+.ltv-secondary svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.ltv-match-score { white-space: nowrap; }
+
+/* ---- 9. Segmented reading tabs ------------------------------------------- */
+.reading-tabs {
+  border: 1px solid transparent;
+  border-radius: var(--ed-radius-pill);
+  background: rgba(255, 255, 255, 0.06);
+}
+.reading-tab { border-radius: var(--ed-radius-pill); color: var(--muted); font-weight: 600; }
+.reading-tab[aria-current] { background: rgba(255, 255, 255, 0.14); color: var(--text); }
+.reading-download-tools { border-radius: var(--ed-radius); background: var(--surface); border: 1px solid var(--line); }
+
+/* ---- 10. Phone shell ----------------------------------------------------- */
+@media (max-width: 680px) {
+  .topbar { height: 60px; padding: 0 14px; }
+  .mobile-brand .brand-mark { width: 27px; height: 27px; }
+  .global-search { height: 38px; background: rgba(255, 255, 255, 0.08); }
+  .global-search input { font-size: 14px; }
+  .main-content { padding: 0 14px max(104px, calc(84px + env(safe-area-inset-bottom))); }
+
+  .hero {
+    height: auto;
+    min-height: min(70dvh, 600px);
+    margin-top: 12px;
+    border-radius: 18px;
+  }
+  .hero-content { width: 100%; padding: 18px 18px 24px; }
+  .hero-empty,
+  .hero-loading { min-height: 0; }
+  .hero h1 { font-size: clamp(30px, 9.5vw, 42px); letter-spacing: -0.03em; }
+  .hero-content > p { margin: 12px 0 18px; font-size: 13.5px; -webkit-line-clamp: 4; }
+  .hero-meta { gap: 8px; font-size: 11.5px; }
+  .hero-actions { gap: 8px; width: 100%; }
+  .hero-actions .button-primary { flex: 1 0 100%; }
+  .hero-actions .button-glass { flex: 1 1 auto; }
+  .hero-save { width: 46px; height: 46px; margin-left: 0; }
+  .hero-eyebrow { margin-bottom: 10px; }
+  .hero-pagination { display: none; }
+  .hero-dots { left: 18px; bottom: 12px; }
+  .genre-list span { font-size: 10.5px; padding: 4px 9px; }
+
+  .section-heading { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .section-heading h2 { font-size: 19px; }
+  .section-heading > div:last-child { flex-wrap: wrap; }
+
+  .source-banner { align-items: flex-start; flex-direction: column; padding: 18px; gap: 14px; }
+  .source-banner-action { width: 100%; align-items: stretch; }
+  .source-banner-action .button { width: 100%; }
+
+  .media-card-copy strong { font-size: 12.5px; }
+  .media-card-copy > span { font-size: 10.5px; }
+
+  .mobile-nav {
+    height: 62px;
+    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 26px;
+    background: rgba(14, 14, 16, 0.96);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  }
+  .mobile-nav-btn { border-radius: 20px; color: var(--muted); gap: 2px; }
+  .mobile-nav-btn.active { color: var(--text); background: rgba(255, 255, 255, 0.1); }
+  .mobile-nav-label { letter-spacing: 0.01em; }
+  /* Long resolver names were clipped mid-word in a 150px select on phones. */
+  .setting-row:has(.settings-select) { flex-wrap: wrap; }
+  .setting-row .settings-select { flex: 1 1 100%; width: 100%; max-width: none; }
+
+  .mobile-more-sheet {
+    border: 1px solid var(--line-strong);
+    border-radius: 24px;
+    background: var(--surface);
+  }
+  .mobile-more-item {
+    border: 1px solid var(--line);
+    border-radius: var(--ed-radius);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .mobile-more-item.active { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.09); }
+  .mobile-more-item-icon { border-radius: 12px; background: rgba(255, 255, 255, 0.07); color: var(--text); }
+  .mobile-more-item.active .mobile-more-item-icon { color: var(--text); }
+  .mobile-more-header h3 { letter-spacing: -0.02em; }
+}
+
+@media (max-width: 390px) {
+  .hero { min-height: 64dvh; }
+  .hero-empty,
+  .hero-loading { min-height: 0; }
+  .hero h1 { font-size: clamp(26px, 9vw, 34px); }
+  /* Keep the secondary CTA labelled; the primary action already spans a row. */
+  .hero-actions .button-glass { width: auto; padding: 0 18px; font-size: 13px; }
+}
+
+/* ---- 11. Reduced motion --------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .hero,
+  .media-card:hover .poster-button,
+  .poster-button,
+  .mobile-nav-btn { transition: none; animation: none; }
+  .media-card:hover .poster-button { transform: none; }
+}

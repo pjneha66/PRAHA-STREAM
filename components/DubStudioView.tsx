@@ -104,24 +104,30 @@ export default function DubStudioView() {
     <p>Choose a local video and a subtitle file. PRAHA reads each cue aloud and lowers the video audio while the voice plays.</p>
     <div className="install-panel">
       <div className="directory-actions">
-        <label>Video <input type="file" accept="video/*,.mkv" disabled={busy} onChange={(event) => {
-          resetDub();
-          setFile(event.target.files?.[0] ?? null);
-        }} /></label>
-        <label>Subtitles <input type="file" accept=".srt,.vtt,.ass,.ssa" disabled={busy} onChange={async (event) => {
-          resetDub();
-          setError('');
-          setCues([]);
-          const subtitle = event.target.files?.[0];
-          if (!subtitle) return;
-          try {
-            const parsed = parseDubCues(await subtitle.text());
-            setCues(parsed);
-            if (!parsed.length) setError('The subtitle file contains no readable cues.');
-          } catch {
-            setError('Could not read the subtitle file.');
-          }
-        }} /></label>
+        <label className="button button-secondary dub-file">
+          <span className="dub-file-label">{file ? `Video · ${file.name}` : 'Choose video'}</span>
+          <input type="file" hidden accept="video/*,.mkv" disabled={busy} onChange={(event) => {
+            resetDub();
+            setFile(event.target.files?.[0] ?? null);
+          }} />
+        </label>
+        <label className="button button-secondary dub-file">
+          <span className="dub-file-label">{cues.length ? `Subtitles · ${cues.length} cues` : 'Choose subtitles'}</span>
+          <input type="file" hidden accept=".srt,.vtt,.ass,.ssa" disabled={busy} onChange={async (event) => {
+            resetDub();
+            setError('');
+            setCues([]);
+            const subtitle = event.target.files?.[0];
+            if (!subtitle) return;
+            try {
+              const parsed = parseDubCues(await subtitle.text());
+              setCues(parsed);
+              if (!parsed.length) setError('The subtitle file contains no readable cues.');
+            } catch {
+              setError('Could not read the subtitle file.');
+            }
+          }} />
+        </label>
       </div>
       <div className="directory-actions">
         <label>Voice language <select className="reading-select" value={language} disabled={busy} onChange={(event) => {

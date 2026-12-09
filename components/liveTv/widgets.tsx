@@ -401,7 +401,7 @@ export function FieldsDialog({
         ))}
         {error ? <p role="alert">{error}</p> : null}
         <div className="ltv-dialog-actions">
-          <button type="button" className="ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="ghost" data-android-back onClick={onClose}>Cancel</button>
           <button
             type="button"
             className="primary"
@@ -446,7 +446,9 @@ export function SubPage({
   return (
     <div className={`ltv-subpage${compact ? ' is-compact' : ''}`}>
       <div className="ltv-subpage-head">
-        <button type="button" className="ltv-back" onClick={onBack}>‹ Back</button>
+        {/* Tagged so Android's hardware back leaves the sub-page, rather than
+            App's chain skipping past it to Home. */}
+        <button type="button" className="ltv-back" data-android-back onClick={onBack}>‹ Back</button>
         <div style={{ flex: '1 1 auto', minWidth: 0 }}>
           <SectionHeader title={title} subtitle={subtitle} />
         </div>

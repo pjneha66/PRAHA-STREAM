@@ -96,11 +96,15 @@ export async function installPluginRepository(rawUrl: string): Promise<PluginRep
 export async function refreshPluginRepository(stored: PluginRepository): Promise<PluginRepository> {
   const repo = await loadPluginRepo(stored.url, fetchText);
   const before = new Map(stored.plugins.map((plugin) => [plugin.id, plugin.enabled]));
+  const ids = new Set(repo.plugins.map((plugin) => plugin.id));
   return {
     ...toStoredRepository(repo),
     name: repo.name || stored.name,
     installedAt: stored.installedAt,
     enabled: stored.enabled,
+    // The user's choice of browsable catalogs is local, not part of the repo
+    // file, so it survives a refresh — minus ids the repo no longer offers.
+    browse: stored.browse?.filter((id) => ids.has(id)),
     plugins: repo.plugins.map((plugin) => ({
       ...entryFromPlugin(plugin),
       enabled: before.get(plugin.id) ?? true,

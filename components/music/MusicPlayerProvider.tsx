@@ -38,6 +38,42 @@ function writeStored(key: string, value: unknown): void {
   } catch { /* best effort */ }
 }
 
+/**
+ * localStorage is untrusted (hand-edited backups, older app versions). A
+ * non-array or malformed row here used to reach the player and crash the
+ * first `favorites.some(...)`, so entries are type-checked on the way in.
+ */
+function isTrackShaped(value: unknown): value is MusicTrack {
+  if (!value || typeof value !== 'object') return false;
+  const track = value as Partial<MusicTrack>;
+  return typeof track.id === 'string' && typeof track.title === 'string' && typeof track.artist === 'string';
+}
+
+function readStoredFavorites(): MusicTrack[] {
+  const parsed = readStored<unknown>(FAVORITES_KEY, []);
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  return parsed.filter((entry): entry is MusicTrack => {
+    if (!isTrackShaped(entry) || seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
+  });
+}
+
+function readStoredPlaylists(): MusicPlaylist[] {
+  const parsed = readStored<unknown>(PLAYLISTS_KEY, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter((entry): entry is MusicPlaylist =>
+      Boolean(entry) && typeof entry === 'object'
+      && typeof (entry as MusicPlaylist).id === 'string'
+      && typeof (entry as MusicPlaylist).name === 'string')
+    .map((playlist) => ({
+      ...playlist,
+      tracks: Array.isArray(playlist.tracks) ? playlist.tracks.filter(isTrackShaped) : [],
+    }));
+}
+
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const mins = Math.floor(seconds / 60);
@@ -131,13 +167,15 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [lyrics, setLyrics] = useState<SyncedLyricLine[] | null>(null);
   const [plainLyrics, setPlainLyrics] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [playlists, setPlaylists] = useState<MusicPlaylist[]>(() => readStored<MusicPlaylist[]>(PLAYLISTS_KEY, []));
-  const [favorites, setFavorites] = useState<MusicTrack[]>(() => readStored<MusicTrack[]>(FAVORITES_KEY, []));
+  const [playlists, setPlaylists] = useState<MusicPlaylist[]>(readStoredPlaylists);
+  const [favorites, setFavorites] = useState<MusicTrack[]>(readStoredFavorites);
   const [activeLyric, setActiveLyric] = useState(-1);
   const streamSeqRef = useRef(0);
   /** Fresh addresses asked for after the current song broke. Port of `_retries`. */
   const streamRetriesRef = useRef(0);
   const shuffleHistoryRef = useRef<Set<number>>(new Set());
+  /** Last non-zero volume, so unmuting from zero is not silent. */
+  const lastVolumeRef = useRef(volume > 0 ? volume : 0.85);
 
   useEffect(() => {
     writeStored(PLAYLISTS_KEY, playlists);
@@ -183,9 +221,21 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const loadStream = useCallback(async (track: MusicTrack) => {
     const seq = ++streamSeqRef.current;
     streamRetriesRef.current = 0;
+    // Switching tracks must silence the previous song immediately; otherwise
+    // it keeps playing under the new title until the resolve returns — and a
+    // play press on the still-loaded element would resume the old song.
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
     setStreamLoading(true);
     setStreamError('');
     setIsFullAudio(false);
+    // A failed resolve must not leave the previous track's position on screen.
+    setCurrentTime(0);
+    setDuration(track.duration || 0);
     const startAudio = (url: string, attempt: number) => {
       const audio = audioRef.current;
       if (audio) {
@@ -399,22 +449,34 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const setVolume = useCallback((next: number) => {
-    setVolumeState(next);
+    const clamped = Math.min(1, Math.max(0, next));
+    setVolumeState(clamped);
+    if (clamped > 0) lastVolumeRef.current = clamped;
     const audio = audioRef.current;
     if (audio) {
-      audio.volume = next;
-      audio.muted = next === 0;
+      audio.volume = clamped;
+      audio.muted = clamped === 0;
     }
-    setMuted(next === 0);
+    setMuted(clamped === 0);
   }, []);
 
   const toggleMute = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-    const next = !muted;
-    setMuted(next);
-    audio.muted = next;
-  }, [muted]);
+    if (!muted) {
+      setMuted(true);
+      if (audio) audio.muted = true;
+      return;
+    }
+    // Unmuting at a zero slider must not stay silent: restore the last audible
+    // level the user had.
+    const restored = volume > 0 ? volume : lastVolumeRef.current || 0.85;
+    setVolumeState(restored);
+    setMuted(false);
+    if (audio) {
+      audio.volume = restored;
+      audio.muted = false;
+    }
+  }, [muted, volume]);
 
   const cycleRepeat = useCallback(() => {
     setRepeat((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
@@ -447,6 +509,12 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     // The currently playing item was removed: stop it and load the item that
     // shifted into its place (or clear the player when the queue is empty).
     if (!nextQueue.length) {
+      // Invalidate any resolve still in flight, or it would start playing the
+      // removed track after the player has been emptied.
+      streamSeqRef.current += 1;
+      setStreamLoading(false);
+      setCurrentTime(0);
+      setDuration(0);
       const audio = audioRef.current;
       if (audio) {
         audio.pause();
@@ -466,6 +534,12 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [queue, queueIndex, loadStream]);
 
   const clearPlayer = useCallback(() => {
+    // Cancels a resolve still in flight so closing the player cannot start
+    // playback a moment later.
+    streamSeqRef.current += 1;
+    setStreamLoading(false);
+    setCurrentTime(0);
+    setDuration(0);
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -495,7 +569,9 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const cleanName = name.trim();
     if (!cleanName) return null;
     const playlist: MusicPlaylist = {
-      id: `pl-${Date.now()}`,
+      // Two "save queue" clicks in the same millisecond must not share an id:
+      // a duplicate deletes both playlists and reuses the React key.
+      id: `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       name: cleanName,
       createdAt: Date.now(),
       tracks: tracks ? [...tracks] : [],
@@ -524,18 +600,28 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // MediaSession: Android lock-screen controls.
   useEffect(() => {
-    if (!currentTrack || !('mediaSession' in navigator)) return;
-    navigator.mediaSession.metadata = new MediaMetadata({
+    if (!('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    if (!currentTrack) {
+      // Handlers from the last track would otherwise stay registered, and a
+      // lock-screen Next after clearing the player would resurrect the queue.
+      session.metadata = null;
+      for (const action of ['play', 'pause', 'nexttrack', 'previoustrack', 'seekto'] as const) {
+        try { session.setActionHandler(action, null); } catch { /* unsupported action */ }
+      }
+      return;
+    }
+    session.metadata = new MediaMetadata({
       title: currentTrack.title,
       artist: currentTrack.artist,
       album: currentTrack.album || 'PRAHA Music',
       artwork: currentTrack.coverUrl ? [{ src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
-    navigator.mediaSession.setActionHandler('play', () => togglePlay());
-    navigator.mediaSession.setActionHandler('pause', () => togglePlay());
-    navigator.mediaSession.setActionHandler('nexttrack', () => next());
-    navigator.mediaSession.setActionHandler('previoustrack', () => prev());
-    navigator.mediaSession.setActionHandler('seekto', (details) => {
+    session.setActionHandler('play', () => togglePlay());
+    session.setActionHandler('pause', () => togglePlay());
+    session.setActionHandler('nexttrack', () => next());
+    session.setActionHandler('previoustrack', () => prev());
+    session.setActionHandler('seekto', (details) => {
       if (details.seekTime !== undefined) seek(details.seekTime);
     });
   }, [currentTrack, togglePlay, next, prev, seek]);
@@ -545,6 +631,15 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const audio = audioRef.current;
     if (audio) audio.loop = repeat === 'one';
   }, [repeat, currentTrack]);
+
+  // The element mounts at its own default volume (1.0); without this the
+  // slider would show 85% while the output is actually 100%.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = volume;
+    audio.muted = muted;
+  }, [volume, muted]);
 
   const value = useMemo<MusicPlayerValue>(() => ({
     currentTrack,
@@ -616,10 +711,12 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
           onError={() => {
             // The address died mid-play (403, expired signature, edge gone).
             // Re-resolve from the same second before giving up on full audio.
+            // No src means the element is being cleared, not that a stream
+            // broke — recovering there would restart the song just closed.
+            const audio = audioRef.current;
             const track = currentTrack;
-            if (!track) return;
-            const at = audioRef.current?.currentTime ?? 0;
-            void recoverStream(track, at);
+            if (!track || !audio?.getAttribute('src')) return;
+            void recoverStream(track, audio.currentTime ?? 0);
           }}
         />
       </MusicPositionContext.Provider>

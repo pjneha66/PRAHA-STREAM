@@ -791,7 +791,7 @@
   color: var(--ltv-muted);
 }
 
-.ltv-empty-state svg { width: 34px; height: 34px; color: var(--ltv-faint); }
+.ltv-empty-state > svg { width: 34px; height: 34px; color: var(--ltv-faint); }
 .ltv-empty-state strong { font-size: 15px; font-weight: 800; color: var(--ltv-text); }
 .ltv-empty-state p { margin: 0; max-width: 420px; font-size: 12.5px; line-height: 1.5; }
 

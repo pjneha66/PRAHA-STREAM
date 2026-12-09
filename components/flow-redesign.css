@@ -76,3 +76,240 @@
   .flow-page.yt-watch-page .yt-side-card { gap: 12px; }
   .flow-page.yt-watch-page.music-mode .yt-player-shell { box-shadow: 0 18px 38px #1f1018; }
 }
+
+/* ------------------------------------------------------------------ *
+ * MeeTube liquid-glass layer (port of yashoncode/meetube)
+ * `.yt-glass` is the default skin; `.yt-youtube-mode` is the flat toggle.
+ * ------------------------------------------------------------------ */
+
+.flow-page.yt-glass {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(1100px 560px at 12% -8%, rgba(255, 66, 100, 0.22), transparent 62%),
+    radial-gradient(900px 520px at 88% 0%, rgba(110, 130, 255, 0.18), transparent 62%),
+    radial-gradient(820px 640px at 50% 118%, rgba(255, 110, 190, 0.14), transparent 66%),
+    #08080c;
+}
+.flow-page.yt-glass.music-mode {
+  background:
+    radial-gradient(1000px 560px at 18% -6%, rgba(255, 80, 170, 0.24), transparent 60%),
+    radial-gradient(900px 520px at 85% 4%, rgba(150, 90, 255, 0.20), transparent 62%),
+    radial-gradient(760px 600px at 50% 120%, rgba(80, 160, 255, 0.12), transparent 66%),
+    #0a070d;
+}
+
+/* brand: tap the logo to flip MeeTube <-> MeeTune */
+.flow-page .yt-brand { position: relative; }
+.flow-page .yt-brand-glow {
+  position: absolute;
+  inset: -26px -18px -26px -26px;
+  z-index: -1;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgba(255, 70, 110, 0.45), transparent 72%);
+  filter: blur(6px);
+  pointer-events: none;
+}
+.flow-page .music-mode .yt-brand-glow {
+  background: radial-gradient(closest-side, rgba(255, 90, 180, 0.5), transparent 72%);
+}
+.flow-page .yt-brand-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.flow-page .yt-brand-toggle:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+.flow-page .yt-brand-copy { display: flex; flex-direction: column; line-height: 1.05; min-width: 0; }
+.flow-page .yt-brand-copy strong { font-size: 15px; letter-spacing: 0.2px; }
+.flow-page .yt-brand-copy small { font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--yt-muted); }
+.flow-page .music-mode .yt-brand-copy small { color: #f6b8d8; }
+
+/* frosted chrome */
+.flow-page.yt-glass .yt-topbar {
+  background: rgba(16, 16, 22, 0.55);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+}
+.flow-page.yt-glass .yt-rail {
+  background: rgba(18, 18, 25, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+.flow-page.yt-glass .yt-settings-sheet,
+.flow-page.yt-glass .yt-menu,
+.flow-page.yt-glass .yt-subs-list,
+.flow-page.yt-glass .yt-desc,
+.flow-page.yt-glass .yt-comments,
+.flow-page.yt-glass .yt-lyrics {
+  background: rgba(22, 22, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
+}
+.flow-page.yt-glass .yt-card {
+  background: rgba(20, 20, 27, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  padding: 8px 8px 10px;
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.flow-page.yt-glass .yt-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.38);
+}
+.flow-page.yt-glass .yt-side-card {
+  background: rgba(22, 22, 30, 0.4);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 6px;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.flow-page.yt-glass .yt-side-card:hover { background: rgba(38, 38, 50, 0.55); border-color: rgba(255, 255, 255, 0.08); }
+.flow-page.yt-glass .yt-player-shell {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 70, 110, 0.12);
+}
+.flow-page.yt-glass.music-mode .yt-player-shell {
+  box-shadow: 0 30px 70px rgba(30, 6, 24, 0.65), 0 0 0 1px rgba(255, 90, 180, 0.22);
+}
+
+/* chips */
+.flow-page.yt-glass .yt-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.flow-page.yt-glass .yt-chip:hover { background: rgba(255, 255, 255, 0.11); }
+.flow-page .yt-chip.active {
+  background: linear-gradient(120deg, #ff3d63, #ff5fa8);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+}
+.flow-page .music-mode .yt-chip.active { background: linear-gradient(120deg, #ff4fa0, #9d6bff); }
+
+/* search result filter chips */
+.flow-page .yt-search-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 10px;
+}
+.flow-page .yt-search-filters::-webkit-scrollbar { display: none; }
+
+/* SponsorBlock chip + confirmation */
+.flow-page .yt-player-shell { overflow: hidden; }
+.flow-page .yt-skip-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 64px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.72);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.flow-page .yt-skip-chip:hover { background: rgba(30, 30, 40, 0.85); }
+.flow-page .yt-skip-notice { border-color: rgba(134, 239, 172, 0.35); }
+.flow-page .yt-skip-notice svg { color: #86efac; }
+
+/* MeeTune lyrics card */
+.flow-page .yt-lyrics { padding: 14px; }
+.flow-page .yt-lyrics-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.flow-page .yt-lyrics-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.flow-page .yt-lyrics-head > span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--yt-muted); }
+.flow-page .yt-lyrics-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.flow-page .yt-lyric-line {
+  padding: 7px 9px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--yt-muted);
+  font-size: 13.5px;
+  line-height: 1.35;
+  text-align: left;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+.flow-page .yt-lyric-line:hover { color: var(--yt-text); background: rgba(255, 255, 255, 0.05); }
+.flow-page .yt-lyric-line.active {
+  color: #fff;
+  font-weight: 600;
+  transform: scale(1.02);
+  transform-origin: left center;
+  background: linear-gradient(90deg, rgba(255, 79, 160, 0.28), rgba(157, 107, 255, 0.14) 70%, transparent);
+}
+
+/* flat YouTube toggle: drop the glass, keep the layout */
+.flow-page.yt-youtube-mode {
+  background: var(--yt-surface);
+}
+.flow-page.yt-youtube-mode .yt-topbar,
+.flow-page.yt-youtube-mode .yt-rail,
+.flow-page.yt-youtube-mode .yt-card,
+.flow-page.yt-youtube-mode .yt-side-card,
+.flow-page.yt-youtube-mode .yt-settings-sheet,
+.flow-page.yt-youtube-mode .yt-menu,
+.flow-page.yt-youtube-mode .yt-chip {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.flow-page.yt-youtube-mode .yt-brand-glow { display: none; }
+
+/* mobile: glass panels sit inside the sheet margins already set above */
+@media (max-width: 760px) {
+  .flow-page.yt-glass .yt-topbar { top: 66px; }
+  .flow-page.yt-glass .yt-settings-sheet { background: rgba(18, 18, 25, 0.88); }
+  .flow-page .yt-brand-copy strong { font-size: 14px; }
+  .flow-page .yt-brand-copy small { display: none; }
+  .flow-page .yt-skip-chip { bottom: 58px; left: 8px; }
+  .flow-page .yt-lyrics-body { max-height: 240px; }
+}
+

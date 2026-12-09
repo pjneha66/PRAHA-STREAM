@@ -97,6 +97,8 @@ interface EngineOptions {
   onSettingsChange: (patch: Partial<PlayerSettings>) => void;
   /** Transient notice shown when playback fell back to another engine. */
   onEngineFallback?: (message: string) => void;
+  /** Transient notice for a refused action (PiP, screenshot) — never fatal. */
+  onNotice?: (message: string) => void;
 }
 
 const isHlsUrl = (url: string) => /\.m3u8($|\?)/i.test(url) || /[?&]format=m3u8\b/i.test(url);
@@ -131,6 +133,7 @@ export function useMpvEngine({
   onFatalError,
   onSettingsChange,
   onEngineFallback,
+  onNotice,
 }: EngineOptions) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -173,6 +176,8 @@ export function useMpvEngine({
   onEndedRef.current = onEnded;
   const onEngineFallbackRef = useRef(onEngineFallback);
   onEngineFallbackRef.current = onEngineFallback;
+  const onNoticeRef = useRef(onNotice);
+  onNoticeRef.current = onNotice;
   // Subtitle tracks appear a moment after mount. Reading the count through a
   // ref keeps the attach effect from re-running (and restarting the stream)
   // every time the track list fills in — which is exactly what happened on
@@ -238,6 +243,12 @@ export function useMpvEngine({
     setAudioTracks([]);
     setCurrentAudio('');
     setCurrentLevel(-1);
+    // The stall-retry budget belongs to the source that stalled, not to the
+    // player: without this reset a source switched in via "Try another" would
+    // start with the previous source's attempts already spent.
+    attemptsRef.current = 0;
+    setRecoveryAttempts(0);
+    setRecoveryStatus('');
     recoveredRef.current = { network: 0, media: 0 };
     frameTimesRef.current = [];
     initialSeekDoneRef.current = false;
@@ -384,17 +395,40 @@ export function useMpvEngine({
       // be MPEG-TS. It disarms the watchdog first so the same dead source is not
       // reported twice. Without a handler a rejected `play()` is expected —
       // autoplay-blocked is not a dead stream — and the watchdog stays armed.
+      //
+      // A policy-blocked play is retried muted, the one form the platform always
+      // allows; an unmuted rejection that is not the policy means the source
+      // itself cannot play, which is what the watchdog message is for.
+      const startPlayback = (onPlayFailure?: () => void) => {
+        const failed = () => {
+          if (disposed) return;
+          if (onPlayFailure) {
+            clearDirectWatchdog();
+            onPlayFailure();
+            return;
+          }
+          onNoticeRef.current?.('Tap play to start this stream.');
+        };
+        video.play().catch((error: unknown) => {
+          if (disposed) return;
+          if ((error as DOMException | null)?.name !== 'NotAllowedError') {
+            failed();
+            return;
+          }
+          video.muted = true;
+          video.play().then(
+            () => {
+              if (!disposed) onNoticeRef.current?.('Started muted — turn the sound back on with the speaker button.');
+            },
+            failed,
+          );
+        });
+      };
       const attachDirect = (onPlayFailure?: () => void) => {
         engineNameRef.current = 'HTML5';
         setEngineLabel('HTML5');
         video.src = url;
-        if (shouldAutoplay) {
-          video.play().catch(() => {
-            if (disposed || !onPlayFailure) return;
-            clearDirectWatchdog();
-            onPlayFailure();
-          });
-        }
+        if (shouldAutoplay) startPlayback(onPlayFailure);
         armDirectWatchdog(formatHint);
       };
 
@@ -476,7 +510,7 @@ export function useMpvEngine({
             label: level.height ? `${level.height}p` : level.width ? `${level.width}px` : `Variant ${index + 1}`,
             bitrate: level.bitrate || undefined,
           })));
-          if (shouldAutoplay) video.play().catch(() => undefined);
+          if (shouldAutoplay) startPlayback();
         });
         hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => setCurrentLevel(data.level));
         hls.on(Hls.Events.LEVELS_UPDATED, (_, data) => setLevels(data.levels.map((level, index) => ({
@@ -516,6 +550,11 @@ export function useMpvEngine({
             return;
           }
           hls.destroy();
+          // The error card replaces this engine, so its references must go too:
+          // a live `hlsRef` kept the P2P workers fetching behind the card.
+          if (hlsRef.current === hls) hlsRef.current = null;
+          try { hlsP2pRef.current?.destroy(); } catch { /* already torn down */ }
+          hlsP2pRef.current = null;
           onFatalError(`This HLS source could not be loaded. Try another stream or open it in an external player.${formatHint ? ` ${formatHint}` : ''}`);
         });
         hls.loadSource(url);
@@ -557,6 +596,9 @@ export function useMpvEngine({
               label: info.height ? `${info.height}p` : `Variant ${idx + 1}`,
               bitrate: info.bitrate,
             })));
+            // dash.js swallows a refused autoplay; retry the muted way so a
+            // policy-blocked start does not leave a frozen first frame.
+            if (shouldAutoplay && video.paused) startPlayback();
           });
           dash.on('error', () => {
             if (!disposed) onFatalError(`This DASH (.mpd) stream could not be loaded.${formatHint ? ` ${formatHint}` : ''}`);
@@ -589,7 +631,7 @@ export function useMpvEngine({
             });
             player.attachMediaElement(video);
             player.load();
-            if (shouldAutoplay) Promise.resolve(player.play()).catch(() => undefined);
+            if (shouldAutoplay) startPlayback();
             mpegtsRef.current = player;
           } else {
             attachDirect();
@@ -935,9 +977,15 @@ export function useMpvEngine({
     }
 
     return () => {
-      try {
-        navigator.mediaSession.setActionHandler('nexttrack', null);
-      } catch { /* ignore */ }
+      // Every handler this effect bound targets the WebView <video>, which is
+      // about to go away (and is source-less under a native engine). Leaving
+      // them bound keeps a dead lock-screen card alive whose buttons do
+      // nothing; clear the whole set so the next owner starts clean.
+      for (const action of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack'] as const) {
+        try {
+          navigator.mediaSession.setActionHandler(action, null);
+        } catch { /* ignore */ }
+      }
     };
   }, [mediaMeta, onNextEpisode]);
 
@@ -1086,7 +1134,9 @@ export function useMpvEngine({
     const video = videoRef.current;
     if (!video) return;
     video.pause();
-    video.currentTime = clamp(video.currentTime + direction * (1 / 30), 0, video.duration || 0);
+    // Before metadata `duration` is NaN, and NaN||0 clamps the step to 0 —
+    // frame-stepping during the first second used to jump back to the start.
+    video.currentTime = clamp(video.currentTime + direction * (1 / 30), 0, Number.isFinite(video.duration) ? video.duration : Infinity);
   }, []);
 
   const dubLevelRevision = useRef(0);
@@ -1306,9 +1356,11 @@ export function useMpvEngine({
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
       else await video.requestPictureInPicture();
     } catch {
-      onFatalError('Picture-in-picture is not available for this stream.');
+      // A refused PiP must not tear down a working player: this is chrome, not
+      // playback, so it is an OSD notice rather than the fatal overlay.
+      onNoticeRef.current?.('Picture-in-picture is not available for this stream.');
     }
-  }, [onFatalError]);
+  }, []);
 
   const promptCast = useCallback(async () => {
     const remote = (videoRef.current as (HTMLVideoElement & { remote?: { prompt?: () => Promise<void> } }) | null)?.remote;
@@ -1340,9 +1392,9 @@ export function useMpvEngine({
         URL.revokeObjectURL(link.href);
       }, 'image/png');
     } catch {
-      onFatalError('Screenshot blocked: this source does not allow cross-origin frame capture.');
+      onNoticeRef.current?.('Screenshot blocked: this source does not allow cross-origin frame capture.');
     }
-  }, [onFatalError]);
+  }, []);
 
   /** First press sets A, second sets B, third clears — like mpv's `l`. */
   const toggleLoop = useCallback(() => {

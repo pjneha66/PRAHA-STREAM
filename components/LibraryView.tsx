@@ -146,6 +146,7 @@ const LibraryView: React.FC<{
                     if (event.shiftKey) {
                       event.stopPropagation();
                       event.preventDefault();
+                      if (!window.confirm(`Delete the “${entry.name}” collection? The titles stay in your library.`)) return;
                       persistCollections(collections.filter((candidate) => candidate.name !== entry.name));
                       if (collectionFilter === entry.name) setCollectionFilter('');
                     }

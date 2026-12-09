@@ -173,6 +173,8 @@ const LiveTvPlayer: React.FC<LiveTvPlayerProps> = ({
   playingRef.current = playing;
   const panelRef = useRef(panel);
   panelRef.current = panel;
+  const indexRef = useRef(index);
+  indexRef.current = index;
 
   const hideTimer = useRef<number | null>(null);
   const poke = useCallback(() => {
@@ -202,13 +204,16 @@ const LiveTvPlayer: React.FC<LiveTvPlayerProps> = ({
   // ── zapping ────────────────────────────────────────────────────────────
   const zap = useCallback((direction: 1 | -1) => {
     if (items.length < 2) return;
-    setIndex((at) => {
-      const next = (at + direction + items.length) % items.length;
-      // Keep the persisted list in step, so the bar's arrows carry on from here.
-      const channel = items[next];
-      if (channel) IptvZapStore.setCurrent(channel.url);
-      return next;
-    });
+    // Computed from a ref, not inside the state updater: writing the zap store
+    // is a side effect, and a state updater must stay pure (it runs twice under
+    // StrictMode and again on replay). The ref also makes two quick key presses
+    // in one frame step twice instead of landing on the same channel.
+    const next = (indexRef.current + direction + items.length) % items.length;
+    indexRef.current = next;
+    // Keep the persisted list in step, so the bar's arrows carry on from here.
+    const channel = items[next];
+    if (channel) IptvZapStore.setCurrent(channel.url);
+    setIndex(next);
     poke();
   }, [items, poke]);
 
@@ -216,6 +221,7 @@ const LiveTvPlayer: React.FC<LiveTvPlayerProps> = ({
     const channel = items[at];
     if (!channel) return;
     IptvZapStore.setCurrent(channel.url);
+    indexRef.current = at;
     setIndex(at);
     poke();
   }, [items, poke]);

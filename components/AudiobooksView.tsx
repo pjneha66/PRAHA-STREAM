@@ -25,6 +25,45 @@ const ARCHIVE_BROWSE_TERMS = [
   'Walt Whitman', 'Jane Austen', 'Mark Twain',
 ];
 
+const BOOKMARKS_KEY = 'praha.audiobook.bookmarks.v1';
+const MEDIA_ACTIONS = ['play', 'pause', 'seekbackward', 'seekforward'] as const;
+
+type ChapterBookmark = { chapter: number; time: number; label: string };
+
+function isChapterBookmark(value: unknown): value is ChapterBookmark {
+  if (!value || typeof value !== 'object') return false;
+  const bookmark = value as Partial<ChapterBookmark>;
+  return typeof bookmark.chapter === 'number'
+    && typeof bookmark.time === 'number'
+    && typeof bookmark.label === 'string';
+}
+
+function readBookmarks(bookId: string): ChapterBookmark[] {
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+    const list = (parsed as Record<string, unknown>)[bookId];
+    return Array.isArray(list) ? list.filter(isChapterBookmark) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeBookmarks(bookId: string, list: ChapterBookmark[]): void {
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    const all = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+    all[bookId] = list;
+    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(all));
+  } catch {
+    // Bookmarks are best-effort; unwritable storage just means none persist.
+  }
+}
+
 /**
  * Adapts a VyseTV-port `Audiobook` record to the view's `AudiobookItem` shape.
  * The `uuid` is preserved as `id` so `openBook` can find the raw record back.
@@ -48,6 +87,7 @@ const AudiobooksView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [books, setBooks] = useState<AudiobookItem[]>(CURATED_FEATURED_AUDIOBOOKS);
   const [error, setError] = useState('');
+  const [streamError, setStreamError] = useState('');
 
   // Live source mode. `classic` is the original aggregator (unchanged default);
   // `vyse` is the ported VyseTV 8-source scraper.
@@ -66,6 +106,10 @@ const AudiobooksView: React.FC = () => {
   // Audio player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const searchIdRef = useRef<number>(0);
+  /** Invalidates chapter lists still loading for a book that was closed. */
+  const chaptersSeqRef = useRef(0);
+  /** Offset to restore once the bookmarked chapter's stream is loaded. */
+  const pendingSeekRef = useRef<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -74,14 +118,25 @@ const AudiobooksView: React.FC = () => {
   // Curated featured collection is displayed instantly on mount (zero freeze/load).
   // Live scraper search only executes when the user initiates a query.
 
-  const performSearch = async (searchTerm: string) => {
+  /** Restores the featured shelf so "Showing featured collection" is true. */
+  const fallBackToFeatured = (message: string) => {
+    scrapedBooksRef.current.clear();
+    setBooks(CURATED_FEATURED_AUDIOBOOKS);
+    setError(message);
+  };
+
+  const performSearch = async (searchTerm: string, force = false) => {
     const trimmed = searchTerm.trim();
     if (!trimmed) return;
+    // Enter can submit while the button is disabled; one request at a time is
+    // enough. Chips pass `force` because they must always run.
+    if (loading && !force) return;
+    const mode = sourceMode;
     const currentId = ++searchIdRef.current;
     setLoading(true);
     setError('');
     try {
-      if (sourceMode === 'vyse') {
+      if (mode === 'vyse') {
         const scraped = await searchAudiobooks(trimmed);
         if (searchIdRef.current !== currentId) return;
         if (scraped.length > 0) {
@@ -91,21 +146,24 @@ const AudiobooksView: React.FC = () => {
           scrapedBooksRef.current = registry;
           setBooks(scraped.map((book) => toViewBook(book)));
         } else {
-          setError('No audiobooks found across the 8 live scrapers. Showing featured collection.');
+          fallBackToFeatured('No audiobooks found across the 8 live scrapers. Showing featured collection.');
         }
         return;
       }
 
       const results = await searchAllAudiobooks(trimmed);
       if (searchIdRef.current !== currentId) return;
+      // Classic ids never match a scraped uuid; a stale registry would only
+      // risk resolving the wrong record.
+      scrapedBooksRef.current.clear();
       if (results.length > 0) {
         setBooks(results);
       } else {
-        setError('No audiobooks found across the 9 sources. Showing featured collection.');
+        fallBackToFeatured('No audiobooks found across the 9 sources. Showing featured collection.');
       }
     } catch {
       if (searchIdRef.current === currentId) {
-        setError('Failed to query live audiobook sources. Showing featured collection.');
+        fallBackToFeatured('Failed to query live audiobook sources. Showing featured collection.');
       }
     } finally {
       if (searchIdRef.current === currentId) {
@@ -114,7 +172,21 @@ const AudiobooksView: React.FC = () => {
     }
   };
 
-  const openBook = async (book: AudiobookItem) => {
+  const stopAudio = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  };
+
+  const openBook = async (book: AudiobookItem, startChapter = 0) => {
+    // A slow chapter list from a book the user already closed must not land in
+    // the newly opened one.
+    const seq = ++chaptersSeqRef.current;
+    stopAudio();
+    pendingSeekRef.current = null;
+    setIsPlaying(false);
     setSelectedBook(book);
     recordContinue({
       domain: 'audiobook',
@@ -127,25 +199,40 @@ const AudiobooksView: React.FC = () => {
         source: book.source,
         sourceName: book.sourceName,
         pageUrl: book.pageUrl,
+        chapter: startChapter,
       },
     });
     setContinueEntries(readContinue('audiobook'));
     setChaptersLoading(true);
     setChapters([]);
     setCurrentChapterIndex(0);
+    setCurrentTime(0);
+    setDuration(0);
+    setError('');
+    setStreamError('');
     try {
       const scraped = scrapedBooksRef.current.get(book.id);
       const fetched = scraped ? await getChapters(scraped) : await getAudiobookChapters(book);
-      setChapters(fetched);
+      if (chaptersSeqRef.current !== seq) return;
+      // AudiobookBay's fallback "chapter" is a magnet link an <audio> element
+      // can never play; an empty list is more honest than a dead row.
+      const playable = fetched.filter((chapter) => !chapter.url.startsWith('magnet:'));
+      setChapters(playable);
+      if (playable.length && startChapter > 0) {
+        setCurrentChapterIndex(Math.min(startChapter, playable.length - 1));
+      }
     } catch {
-      // Ignored
+      if (chaptersSeqRef.current === seq) setChapters([]);
     } finally {
-      setChaptersLoading(false);
+      if (chaptersSeqRef.current === seq) setChaptersLoading(false);
     }
   };
 
   const resumeAudiobook = (entry: ContinueEntry) => {
-    const payload = (entry.payload || {}) as { author?: string; source?: string; sourceName?: string; pageUrl?: string };
+    const payload = (entry.payload || {}) as {
+      author?: string; source?: string; sourceName?: string; pageUrl?: string; chapter?: number;
+    };
+    const startChapter = typeof payload.chapter === 'number' && payload.chapter > 0 ? payload.chapter : 0;
     void openBook({
       id: entry.id,
       title: entry.title,
@@ -154,68 +241,80 @@ const AudiobooksView: React.FC = () => {
       source: payload.source || 'archive',
       sourceName: payload.sourceName || 'archive.org',
       pageUrl: payload.pageUrl || '',
+    }, startChapter);
+  };
+
+  /** Keeps the Continue shelf pointing at the chapter actually being heard. */
+  const saveContinuePosition = (chapterIndex: number) => {
+    if (!selectedBook) return;
+    recordContinue({
+      domain: 'audiobook',
+      id: selectedBook.id,
+      title: selectedBook.title,
+      cover: selectedBook.coverImage,
+      detail: selectedBook.author,
+      payload: {
+        author: selectedBook.author,
+        source: selectedBook.source,
+        sourceName: selectedBook.sourceName,
+        pageUrl: selectedBook.pageUrl,
+        chapter: chapterIndex,
+      },
     });
+    setContinueEntries(readContinue('audiobook'));
   };
 
   const playChapter = (index: number) => {
+    if (index !== currentChapterIndex) {
+      // The old chapter's length must not clamp the new chapter's scrubber.
+      setCurrentTime(0);
+      setDuration(0);
+    }
     setCurrentChapterIndex(index);
     setIsPlaying(true);
+    setStreamError('');
+    saveContinuePosition(index);
   };
 
   // Chapter bookmarks (port of PlayTorrio's audiobook player): per-book,
   // persisted, one-tap jump back to the saved spot.
-  const [bookmarks, setBookmarks] = useState<Array<{ chapter: number; time: number; label: string }>>(() => {
-    try {
-      const raw = localStorage.getItem('praha.audiobook.bookmarks.v1');
-      return raw ? (JSON.parse(raw) as Record<string, Array<{ chapter: number; time: number; label: string }>>)[selectedBookId()] || [] : [];
-    } catch {
-      return [];
-    }
-  });
-
-  function selectedBookId(): string {
-    return selectedBook?.id || '';
-  }
+  const [bookmarks, setBookmarks] = useState<ChapterBookmark[]>([]);
 
   // Reload the bookmark list whenever a different book opens.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('praha.audiobook.bookmarks.v1');
-      const all = raw ? (JSON.parse(raw) as Record<string, Array<{ chapter: number; time: number; label: string }>>) : {};
-      setBookmarks(all[selectedBookId()] || []);
-    } catch {
-      setBookmarks([]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setBookmarks(selectedBook?.id ? readBookmarks(selectedBook.id) : []);
   }, [selectedBook?.id]);
 
-  const persistBookmarks = (list: Array<{ chapter: number; time: number; label: string }>) => {
-    try {
-      const raw = localStorage.getItem('praha.audiobook.bookmarks.v1');
-      const all = raw ? (JSON.parse(raw) as Record<string, Array<{ chapter: number; time: number; label: string }>>) : {};
-      if (selectedBookId()) all[selectedBookId()] = list;
-      localStorage.setItem('praha.audiobook.bookmarks.v1', JSON.stringify(all));
-    } catch {
-      // best effort
-    }
-  };
-
   const addBookmark = () => {
-    if (!selectedBookId()) return;
-    const entry = { chapter: currentChapterIndex, time: Math.floor(currentTime), label: `Ch. ${currentChapterIndex + 1} · ${formatStamp(currentTime)}` };
+    const bookId = selectedBook?.id;
+    if (!bookId) return;
+    const entry: ChapterBookmark = {
+      chapter: currentChapterIndex,
+      time: Math.floor(currentTime),
+      label: `Ch. ${currentChapterIndex + 1} · ${formatStamp(currentTime)}`,
+    };
     const next = [entry, ...bookmarks].slice(0, 20);
     setBookmarks(next);
-    persistBookmarks(next);
+    writeBookmarks(bookId, next);
   };
 
-  const jumpToBookmark = (bookmark: { chapter: number; time: number }) => {
-    if (bookmark.chapter !== currentChapterIndex) {
-      setCurrentChapterIndex(bookmark.chapter);
-    }
-    requestAnimationFrame(() => {
-      if (audioRef.current) audioRef.current.currentTime = bookmark.time;
+  const jumpToBookmark = (bookmark: ChapterBookmark) => {
+    // A bookmark may outlive the upstream chapter list.
+    const chapter = chapters.length ? Math.min(bookmark.chapter, chapters.length - 1) : 0;
+    if (chapter !== currentChapterIndex) {
+      // The new chapter's stream is not loaded yet; the offset is applied by
+      // the pending-seek effect once its src is in place.
+      pendingSeekRef.current = bookmark.time;
+      setCurrentChapterIndex(chapter);
       setCurrentTime(bookmark.time);
-    });
+      setDuration(0);
+      setIsPlaying(true);
+      return;
+    }
+    const audio = audioRef.current;
+    if (audio) audio.currentTime = bookmark.time;
+    setCurrentTime(bookmark.time);
+    setIsPlaying(true);
   };
 
   const formatStamp = (seconds: number) => {
@@ -225,19 +324,26 @@ const AudiobooksView: React.FC = () => {
   };
 
   const togglePlay = () => {
-    if (!audioRef.current) return;
+    const audio = audioRef.current;
+    if (!audio) return;
     if (isPlaying) {
-      audioRef.current.pause();
+      audio.pause();
       setIsPlaying(false);
-    } else {
-      audioRef.current.play();
-      setIsPlaying(true);
+      return;
     }
+    // A rejected start only means this attempt failed, not that the chapter is
+    // paused; the element's own events own the real state either way.
+    void audio.play().catch(() => setIsPlaying(false));
   };
 
   const seekRelative = (seconds: number) => {
-    if (!audioRef.current) return;
-    audioRef.current.currentTime = Math.max(0, Math.min(duration, audioRef.current.currentTime + seconds));
+    const audio = audioRef.current;
+    if (!audio) return;
+    // Read the length from the element: a state copy can belong to the
+    // previous chapter or still be 0 while this one loads.
+    const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    const target = audio.currentTime + seconds;
+    audio.currentTime = Math.max(0, total ? Math.min(total, target) : target);
   };
 
   const changeRate = () => {
@@ -275,41 +381,80 @@ const AudiobooksView: React.FC = () => {
     return activeChapter.url;
   }, [activeChapter, selectedBook]);
 
+  // The element keeps its own state across chapter switches, so speed has to be
+  // re-applied; and starting a new chapter is explicit because `autoPlay` does
+  // not reliably fire again once the attribute is already set.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.playbackRate = playbackRate;
+    if (isPlaying) {
+      void audio.play().catch(() => setIsPlaying(false));
+    }
+  }, [streamAudioUrl, playbackRate, isPlaying]);
+
+  // A bookmark in another chapter records the offset until that src is loaded.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || pendingSeekRef.current === null) return;
+    audio.currentTime = pendingSeekRef.current;
+    pendingSeekRef.current = null;
+  }, [streamAudioUrl]);
+
   // Update MediaSession API for Android background playback
   useEffect(() => {
-    if ('mediaSession' in navigator && selectedBook && activeChapter) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: activeChapter.title,
-        artist: selectedBook.title,
-        album: selectedBook.sourceName,
-        artwork: selectedBook.coverImage ? [{ src: selectedBook.coverImage, sizes: '512x512', type: 'image/jpeg' }] : [],
-      });
-      navigator.mediaSession.setActionHandler('play', () => {
-        audioRef.current?.play();
-        setIsPlaying(true);
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        audioRef.current?.pause();
-        setIsPlaying(false);
-      });
-      navigator.mediaSession.setActionHandler('seekbackward', () => seekRelative(-15));
-      navigator.mediaSession.setActionHandler('seekforward', () => seekRelative(15));
+    if (!('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    if (!selectedBook || !activeChapter) {
+      // Handlers from the closed book would otherwise send lock-screen presses
+      // into a player element that no longer exists.
+      session.metadata = null;
+      for (const action of MEDIA_ACTIONS) {
+        try { session.setActionHandler(action, null); } catch { /* unsupported action */ }
+      }
+      return;
     }
+    session.metadata = new MediaMetadata({
+      title: activeChapter.title,
+      artist: selectedBook.title,
+      album: selectedBook.sourceName,
+      artwork: selectedBook.coverImage ? [{ src: selectedBook.coverImage, sizes: '512x512', type: 'image/jpeg' }] : [],
+    });
+    session.setActionHandler('play', () => {
+      void audioRef.current?.play().catch(() => setIsPlaying(false));
+    });
+    session.setActionHandler('pause', () => {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    });
+    session.setActionHandler('seekbackward', () => seekRelative(-15));
+    session.setActionHandler('seekforward', () => seekRelative(15));
   }, [selectedBook, activeChapter]);
 
+  // Leaving the tab unmounts the player; the lock screen must not keep it.
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    return () => {
+      navigator.mediaSession.metadata = null;
+      for (const action of MEDIA_ACTIONS) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ }
+      }
+    };
+  }, []);
+
   const closePlayer = () => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
+    // Also invalidates a chapter list still loading for this book.
+    chaptersSeqRef.current += 1;
+    stopAudio();
+    pendingSeekRef.current = null;
     setIsPlaying(false);
     setSelectedBook(null);
     setChapters([]);
+    setChaptersLoading(false);
     setCurrentChapterIndex(0);
     setCurrentTime(0);
     setDuration(0);
+    setStreamError('');
   };
 
   return (
@@ -329,7 +474,13 @@ const AudiobooksView: React.FC = () => {
       </form>
 
       <div className="audiobook-source-controls">
-        <select aria-label="Audiobook sources" value={sourceMode} onChange={(event) => setSourceMode(event.target.value as typeof sourceMode)}>
+        <select aria-label="Audiobook sources" value={sourceMode} onChange={(event) => {
+          // A search from the previous mode must not land under the new one.
+          searchIdRef.current += 1;
+          setLoading(false);
+          setError('');
+          setSourceMode(event.target.value as typeof sourceMode);
+        }}>
           <option value="classic">Classic · 9 sources + Archive</option>
           <option value="vyse">Live · 8 scrapers</option>
         </select>
@@ -340,7 +491,7 @@ const AudiobooksView: React.FC = () => {
           <div className="listening-chips" aria-label="Archive poetry and literature">
             {ARCHIVE_BROWSE_TERMS.map((term) => (
               <button key={term} type="button" className="music-genre-chip"
-                aria-pressed={query === term} onClick={() => { setQuery(term); void performSearch(term); }}>{term}</button>
+                aria-pressed={query === term} onClick={() => { setQuery(term); void performSearch(term, true); }}>{term}</button>
             ))}
           </div>
         </details>
@@ -348,7 +499,7 @@ const AudiobooksView: React.FC = () => {
       <div className="listening-chips" aria-label="Audiobook suggestions">
         {TRENDING_SUGGESTIONS.map((tag) => (
           <button key={tag} type="button" className="music-genre-chip" aria-pressed={query === tag}
-            onClick={() => { setQuery(tag); void performSearch(tag); }}>{tag}</button>
+            onClick={() => { setQuery(tag); void performSearch(tag, true); }}>{tag}</button>
         ))}
       </div>
 
@@ -393,7 +544,7 @@ const AudiobooksView: React.FC = () => {
           <div className="listening-chips">
             {['Sci-Fi & Fantasy', 'Mystery & Thriller', 'Philosophy', 'Classics', 'Self-Development'].map((genre) => (
               <button key={genre} type="button" className="music-genre-chip"
-                onClick={() => { setQuery(genre.split(' ')[0]); void performSearch(genre.split(' ')[0]); }}>
+                onClick={() => { setQuery(genre.split(' ')[0]); void performSearch(genre.split(' ')[0], true); }}>
                 <Sparkles size={13} /> {genre}
               </button>
             ))}
@@ -403,7 +554,7 @@ const AudiobooksView: React.FC = () => {
 
       {selectedBook && (
         <div className={`modal-backdrop audiobook-chapter-backdrop${activeChapter ? ' with-player' : ''}`}
-          onMouseDown={(event) => event.target === event.currentTarget && setSelectedBook(null)}>
+          onMouseDown={(event) => event.target === event.currentTarget && closePlayer()}>
           <section className="source-modal audiobook-chapter-sheet" role="dialog" aria-modal="true" aria-label={selectedBook.title}>
             <header className="audiobook-chapter-header">
               <span className="audiobook-cover"><Artwork src={selectedBook.coverImage} alt={selectedBook.title} /></span>
@@ -412,7 +563,7 @@ const AudiobooksView: React.FC = () => {
                 {selectedBook.author && <p>{selectedBook.author}</p>}
                 <p>{selectedBook.sourceName}</p>
               </div>
-              <button type="button" className="icon-button" aria-label="Close chapters" data-android-back onClick={() => setSelectedBook(null)}><X size={20} /></button>
+              <button type="button" className="icon-button" aria-label="Close chapters" data-android-back onClick={closePlayer}><X size={20} /></button>
             </header>
             {chaptersLoading ? (
               <p className="audiobook-status" role="status"><LoaderCircle size={20} className="spin" /> Loading chapters…</p>
@@ -439,9 +590,15 @@ const AudiobooksView: React.FC = () => {
           <audio
             ref={audioRef}
             src={streamAudioUrl}
-            autoPlay={isPlaying}
             onError={() => {
-              setError('Unable to stream this chapter directly. Check internet or try another chapter.');
+              // The bar floats above the chapter sheet; this message must be
+              // visible there or a failed chapter looks like a silent tap.
+              setIsPlaying(false);
+              setStreamError('Unable to stream this chapter directly. Check internet or try another chapter.');
+            }}
+            onPlaying={() => setStreamError('')}
+            onLoadedMetadata={() => {
+              if (audioRef.current) setDuration(audioRef.current.duration || 0);
             }}
             onTimeUpdate={() => {
               if (audioRef.current) {
@@ -459,6 +616,8 @@ const AudiobooksView: React.FC = () => {
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
           />
+
+          {streamError && <p className="audiobook-bar-error" role="alert">{streamError}</p>}
 
           <div className="audiobook-bar-top">
             {selectedBook.coverImage && (

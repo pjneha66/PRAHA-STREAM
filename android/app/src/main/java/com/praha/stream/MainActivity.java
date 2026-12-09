@@ -574,7 +574,7 @@ public class MainActivity extends com.hikari.app.MainActivity {
                 return rpcBridge.executeHttpRequest(
                         args.optString(0, ""), args.optString(1, "GET"),
                         args.optString(2, ""), args.optString(3, ""),
-                        (int) args.optLong(4, 18000)).toString();
+                        (int) args.optLong(4, 18000), args.optBoolean(5, false)).toString();
             case "pluginHttp":
                 return rpcBridge.executePluginHttpRequest(
                         args.optString(0, ""), args.optString(1, "GET"),
@@ -897,6 +897,17 @@ public class MainActivity extends com.hikari.app.MainActivity {
         }
 
         JSONObject executeHttpRequest(String urlString, String method, String headersJson, String body, int timeoutMs) {
+            return executeHttpRequest(urlString, method, headersJson, body, timeoutMs, false);
+        }
+
+        /**
+         * One request through the DNS-configured OkHttp client.
+         *
+         * `base64Body` keeps binary payloads intact (the bridge envelope is a
+         * JSON string): the response bytes are Base64-encoded instead of being
+         * decoded as UTF-8.
+         */
+        JSONObject executeHttpRequest(String urlString, String method, String headersJson, String body, int timeoutMs, boolean base64Body) {
             JSONObject result = new JSONObject();
             int timeout = timeoutMs > 0 ? timeoutMs : 15000;
             okhttp3.OkHttpClient client = AppDns.client().newBuilder()
@@ -948,9 +959,12 @@ public class MainActivity extends com.hikari.app.MainActivity {
                                 if (out.size() + read > 8 * 1024 * 1024) throw new java.io.IOException("Native HTTP response exceeded 8 MB.");
                                 out.write(buffer, 0, read);
                             }
-                            text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                            text = base64Body
+                                    ? android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                                    : new String(out.toByteArray(), StandardCharsets.UTF_8);
                         }
-                        return result.put("ok", response.isSuccessful()).put("status", status).put("body", text);
+                        return result.put("ok", response.isSuccessful()).put("status", status).put("body", text)
+                                .put("encoding", base64Body ? "base64" : "utf8");
                     }
                 }
                 return result.put("ok", false).put("status", 310).put("error", "Too many redirects");

@@ -153,7 +153,7 @@ const DiscoverView: React.FC<{
       if (filters.type !== 'all' && item.type !== filters.type) return false;
       if (filters.source === 'tmdb' && item.source !== 'tmdb') return false;
       if (filters.source === 'imdx' && item.source !== 'imdx') return false;
-      if (filters.source === 'stremio' && item.source === 'tmdb') return false;
+      if (filters.source === 'stremio' && (item.source === 'tmdb' || item.source === 'imdx')) return false;
       if (query && filters.minRating > 0 && (item.rating || 0) < filters.minRating) return false;
       if (query && filters.year !== 'all' && item.year !== filters.year) return false;
       // Search results are not server-filtered by these controls, so apply
@@ -295,6 +295,13 @@ const DiscoverView: React.FC<{
             />
           )}
         </>
+      ) : filters.source === 'imdx' && !imdxEnabled ? (
+        <div className="empty-state">
+          <span><CircleAlert size={28} /></span>
+          <h2>IMDx is switched off</h2>
+          <p>Turn on the optional IMDx (Tiffara) provider in Settings → Metadata to browse its catalog, or pick another source above.</p>
+          <button className="button button-primary" onClick={onOpenSettings}>Open settings</button>
+        </div>
       ) : !query && recentSearches.length ? (
         <div className="discover-recent">
           <div className="discover-recent-head">

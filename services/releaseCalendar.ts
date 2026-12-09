@@ -44,15 +44,29 @@ function epochFromIso(iso: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
 function pickDateField(o: Record<string, unknown>): string {
-  for (const key of ['airing_at', 'airingAt', 'release_date', 'releaseDate', 'date']) {
+  // `date` wins over `release_date`: the live feed carries both, and the
+  // release date is the series premiere, not the airing week.
+  for (const key of ['airing_at', 'airingAt', 'date', 'release_date', 'releaseDate']) {
     const v = o[key];
     if (typeof v === 'string' && v.trim()) return v;
   }
   return '';
 }
 
-/** Port of the legacy SIMKL parse: an array of entries, each with an `anime` object. */
+function simklPoster(poster: unknown): string | undefined {
+  if (typeof poster !== 'string' || !poster.trim()) return undefined;
+  return `https://simkl.in/posters/${poster.trim()}_m.jpg`;
+}
+
+/**
+ * Port of the legacy SIMKL parse. The nested `{ anime: { title, ids } }` shape
+ * comes from the documented v1 fixtures, but data.simkl.in now serves flat
+ * entries (`{ title, poster, date, episode, ids }`) — accept both.
+ */
 export function parseLegacySimkl(raw: string): AnimeRelease[] {
   let root: unknown;
   try { root = JSON.parse(raw); } catch { return []; }
@@ -65,21 +79,29 @@ export function parseLegacySimkl(raw: string): AnimeRelease[] {
         : [];
   const out: AnimeRelease[] = [];
   for (const entry of list) {
-    const o = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
-    if (!o) continue;
-    const media = o.anime && typeof o.anime === 'object' && !Array.isArray(o.anime)
-      ? o.anime as Record<string, unknown>
-      : null;
-    const title = String(media?.title ?? media?.name ?? '').trim();
+    if (!isRecord(entry)) continue;
+    const o = entry;
+    const media = isRecord(o.anime) ? o.anime : o;
+    const title = String(media.title ?? media.name ?? '').trim();
     if (!title) continue;
-    const date = pickDateField(o) || String(media?.airing_at ?? '');
+    const date = pickDateField(o) || String(media.airing_at ?? '');
     const at = date ? epochFromIso(date) : null;
     if (at === null) continue;
-    const ids = media?.ids && typeof media.ids === 'object' && !Array.isArray(media.ids)
-      ? media.ids as Record<string, unknown>
-      : null;
-    const id = typeof ids?.simkl === 'number' ? ids.simkl : Number(o.id ?? 0) || 0;
-    out.push({ simklId: id, title, airAt: at });
+    const ids = isRecord(media.ids) ? media.ids : isRecord(o.ids) ? o.ids : null;
+    const id = typeof ids?.simkl === 'number' ? ids.simkl
+      : typeof ids?.simkl_id === 'number' ? ids.simkl_id
+        : Number(o.id ?? 0) || 0;
+    const episodeObj = isRecord(o.episode) ? o.episode : isRecord(media.episode) ? media.episode : null;
+    const episode = typeof episodeObj?.episode === 'number' ? episodeObj.episode : undefined;
+    const tmdb = ids?.tmdb;
+    out.push({
+      simklId: id,
+      title,
+      poster: simklPoster(media.poster ?? o.poster),
+      airAt: at,
+      episode,
+      tmdbId: typeof tmdb === 'number' || typeof tmdb === 'string' ? String(tmdb) : undefined,
+    });
   }
   return out.sort((a, b) => a.airAt - b.airAt);
 }

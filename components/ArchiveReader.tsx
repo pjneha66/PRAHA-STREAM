@@ -147,6 +147,12 @@ const ArchiveReader: React.FC<{
     };
   }, [identifier, retry]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DownloadCloud } from 'lucide-react';
 import { bridgeRpcAvailable } from '../services/androidBridge';
 import {
   allVideoDownloads, canDownloadVideo, DOWNLOADS_CHANGED, getVideoDownloadStatus, planVideoDownload,
@@ -47,7 +48,8 @@ export default function VideoDownloadsView() {
   const act = async (id: string, action: 'play' | 'share' | 'remove' | 'pause' | 'resume' | 'export') => {
     setMessage('');
     if (!await useVideoDownload(id, action).catch(() => false)) {
-      setMessage('Android could not open this download.');
+      const verb = { play: 'play', share: 'share', remove: 'remove', pause: 'pause', resume: 'resume', export: 'export' }[action];
+      setMessage(`Android could not ${verb} this download.`);
     }
   };
 
@@ -80,8 +82,14 @@ export default function VideoDownloadsView() {
         required onChange={(event) => setUrl(event.target.value)} /></div>
       <label><input type="checkbox" checked={exportCopy} onChange={(event) => setExportCopy(event.target.checked)} /> Save to Downloads</label>
       <button className="button button-primary" disabled={queueing}>Queue video</button>
-    </form> : <p>Video downloads are available in the Android app.</p>}
-    {!items.length && <p>No video downloads yet.</p>}
+    </form> : <div className="install-panel">
+      <h2><DownloadCloud size={18} /> Android only</h2>
+      <p>Video downloads are available in the Android app.</p>
+    </div>}
+    {bridgeRpcAvailable() && !items.length && <div className="install-panel">
+      <h2><DownloadCloud size={18} /> No downloads yet</h2>
+      <p>Queue a direct video or HLS link above; finished files appear here for offline playback.</p>
+    </div>}
     {message && <p role="alert">{message}</p>}
     <div className="extension-list">
       {items.map(({ id, title }) => {

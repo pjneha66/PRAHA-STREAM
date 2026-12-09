@@ -57,7 +57,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
           maxWidth: '520px',
           padding: '1.5rem',
           borderRadius: '18px',
-          background: '#111317',
+          background: 'var(--bg)',
           border: '1px solid rgba(255,255,255,0.14)',
           boxShadow: '0 24px 60px rgba(0,0,0,0.85)',
           animation: 'modal-in 0.25s ease',
@@ -80,7 +80,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
               <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent, #f5c518)', letterSpacing: '1px' }}>
                 NEW UPDATE AVAILABLE
               </span>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: '2px 0 0 0', color: '#fff' }}>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: '2px 0 0 0', color: 'var(--text)' }}>
                 {update.latestVersion}
               </h2>
             </div>
@@ -93,7 +93,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
               borderRadius: '50%',
               border: '1px solid rgba(255,255,255,0.1)',
               background: 'rgba(255,255,255,0.05)',
-              color: '#aaa',
+              color: 'var(--muted)',
               cursor: 'pointer',
               display: 'grid',
               placeItems: 'center',
@@ -114,7 +114,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
           background: 'rgba(255,255,255,0.04)',
           border: '1px solid rgba(255,255,255,0.06)',
           fontSize: '0.82rem',
-          color: '#aaa',
+          color: 'var(--muted)',
           marginBottom: '1rem',
         }}>
           <span>Current: <strong>{update.currentVersion}</strong></span>
@@ -129,7 +129,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
 
         {/* Release Notes */}
         <div style={{ marginBottom: '1.5rem' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#888', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--muted-2)', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
             What's New:
           </div>
           <div style={{
@@ -141,7 +141,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
             border: '1px solid rgba(255,255,255,0.06)',
             fontSize: '0.85rem',
             lineHeight: '1.5',
-            color: '#ddd',
+            color: 'var(--text)',
             whiteSpace: 'pre-wrap',
           }}>
             {update.releaseNotes}
@@ -162,7 +162,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({ update, onClose }) => {
               {downloading ? <LoaderCircle size={18} className="spin" /> : <Check size={18} />}
               {downloading ? 'Downloading APK Update…' : 'Download Started in Background'}
             </div>
-            <p style={{ margin: 0, fontSize: '0.8rem', color: '#aaa' }}>
+            <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--muted)' }}>
               {isAndroidApp()
                 ? 'Check the Android notification drawer. Once download finishes, tap the notification to install.'
                 : 'Downloading file via browser.'}

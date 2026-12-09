@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, Blocks, Boxes, Braces, Check, ChevronDown, ChevronUp, CircleAlert,
   Cloud, Compass, ExternalLink, Layers, Package, PackageOpen, Play, Plug, RefreshCw,
@@ -60,6 +60,12 @@ function moveItem<T>(list: T[], index: number, direction: -1 | 1): T[] {
   return copy;
 }
 
+const AddonLogo: React.FC<{ src?: string }> = ({ src }) => {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return <Blocks size={24} />;
+  return <img src={src} alt="" onError={() => setFailed(true)} />;
+};
+
 const ExtensionsView: React.FC<ExtensionsProps> = ({
   addons, repositories, pluginRepositories, nuvioSettings, settings, profile,
   setAddons, setRepositories, setPluginRepositories, setNuvioSettings, notify, onOpenCloudStream, onOpenHikari, onOpenRuleScraper,
@@ -77,6 +83,8 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
   const [schemaLoading, setSchemaLoading] = useState(false);
   /** A "Find plugins" card whose install failed, so its own card can say why. */
   const [browserFailure, setBrowserFailure] = useState<{ url: string; message: string } | null>(null);
+  /** Switching scrapers while a schema loads must not show the old one's fields. */
+  const schemaRequestRef = useRef(0);
 
   const activeAddons = addons.filter((addon) => addon.enabled).length;
   const activeRepos = repositories.filter((repo) => repo.enabled).length;
@@ -127,7 +135,7 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
         setRepositories((current) => [...current, installed]);
         notify(`${installed.name} added with ${installed.scrapers.length} provider${installed.scrapers.length === 1 ? '' : 's'}.`, 'success');
       }
-      setInstallUrl('');
+      setInstallUrl((current) => current.trim() === targetUrl.trim() ? '' : current);
     } catch (error) {
       const message = error instanceof TypeError && error.message === 'Failed to fetch'
         ? 'The source could not be reached. Check the URL and network connection.'
@@ -168,7 +176,11 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
     setBusy(addon.manifestUrl);
     try {
       const refreshed = await fetchStremioManifest(addon.manifestUrl);
-      setAddons((current) => current.map((entry) => entry.manifestUrl === addon.manifestUrl ? { ...refreshed, enabled: entry.enabled, installedAt: entry.installedAt } : entry));
+      // The manifest is the source's own data; the user's local choices
+      // (rename, feature switches, enabled state) survive a refresh.
+      setAddons((current) => current.map((entry) => entry.manifestUrl === addon.manifestUrl
+        ? { ...refreshed, enabled: entry.enabled, installedAt: entry.installedAt, renamedTitle: entry.renamedTitle, features: entry.features }
+        : entry));
       notify(`${addon.manifest.name} is up to date.`, 'success');
     } catch (error) { notify(error instanceof Error ? error.message : 'Could not refresh addon.', 'error'); }
     finally { setBusy(''); }
@@ -194,12 +206,15 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
   };
 
   const openScraperSettings = async (scraper: NuvioScraper) => {
+    const request = ++schemaRequestRef.current;
     setEditingScraper(scraper);
     const existing = nuvioSettings[scraper.id] || {};
     setScraperDraft({ ...existing });
+    setScraperSchema([]);
     setSchemaLoading(true);
     try {
       const schema = await getNuvioScraperSettingsSchema(scraper, existing);
+      if (request !== schemaRequestRef.current) return;
       setScraperSchema(schema);
       const merged: Record<string, unknown> = { ...existing };
       schema.forEach((field) => {
@@ -209,9 +224,9 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
       });
       setScraperDraft(merged);
     } catch {
-      setScraperSchema([]);
+      if (request === schemaRequestRef.current) setScraperSchema([]);
     } finally {
-      setSchemaLoading(false);
+      if (request === schemaRequestRef.current) setSchemaLoading(false);
     }
   };
 
@@ -320,7 +335,7 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
                       disabled={installed || busy === disc.transportUrl}
                       onClick={() => installFromUrl(disc.transportUrl, 'stremio')}
                     >
-                      {installed ? <><Check size={14} /> Installed</> : <><Plug size={14} /> Install</>}
+                      {installed ? <><Check size={14} /> Installed</> : busy === disc.transportUrl ? <><RefreshCw size={14} className="spin" /> Installing…</> : <><Plug size={14} /> Install</>}
                     </button>
                   </div>
                 </article>
@@ -352,7 +367,7 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
             return (
               <article className={`extension-card ${!addon.enabled ? 'disabled' : ''}`} key={addon.manifestUrl}>
                 <div className="extension-card-main">
-                  <div className="extension-logo">{addon.manifest.logo ? <img src={addon.manifest.logo} alt="" /> : <Blocks size={24} />}</div>
+                  <div className="extension-logo"><AddonLogo src={addon.manifest.logo} /></div>
                   <div className="extension-info">
                     <div className="extension-title">
                       <h3>{addon.renamedTitle || addon.manifest.name}</h3>
@@ -388,7 +403,11 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
                     </button>
                     <Toggle checked={addon.enabled} onChange={(enabled) => setAddons((current) => current.map((entry) => entry.manifestUrl === addon.manifestUrl ? { ...entry, enabled } : entry))} label={`${addon.enabled ? 'Disable' : 'Enable'} ${addon.manifest.name}`} />
                     <button className="icon-button" onClick={() => refreshAddon(addon)} disabled={busy === addon.manifestUrl} aria-label={`Refresh ${addon.manifest.name}`}><RefreshCw size={17} className={busy === addon.manifestUrl ? 'spin' : ''} /></button>
-                    <button className="icon-button danger" onClick={() => { setAddons((current) => current.filter((entry) => entry.manifestUrl !== addon.manifestUrl)); notify(`${addon.manifest.name} removed.`); }} aria-label={`Remove ${addon.manifest.name}`}><Trash2 size={17} /></button>
+                    <button className="icon-button danger" onClick={() => {
+                      if (!window.confirm(`Remove the ${addon.manifest.name} addon?`)) return;
+                      setAddons((current) => current.filter((entry) => entry.manifestUrl !== addon.manifestUrl));
+                      notify(`${addon.manifest.name} removed.`);
+                    }} aria-label={`Remove ${addon.manifest.name}`}><Trash2 size={17} /></button>
                     <button className="icon-button" onClick={() => setExpanded(isExpanded ? null : addon.manifestUrl)} aria-label="Show addon details">{isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</button>
                   </div>
                 </div>
@@ -440,7 +459,11 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
                     <button className="icon-button" disabled={index === repositories.length - 1} onClick={() => setRepositories((cur) => moveItem(cur, index, 1))} aria-label="Move repository down"><ArrowDown size={15} /></button>
                     <Toggle checked={repository.enabled} onChange={(enabled) => setRepositories((current) => current.map((entry) => entry.manifestUrl === repository.manifestUrl ? { ...entry, enabled } : entry))} label={`Toggle ${repository.name}`} />
                     <button className="icon-button" onClick={() => refreshRepository(repository)} disabled={busy === repository.manifestUrl} aria-label={`Refresh ${repository.name}`}><RefreshCw size={17} className={busy === repository.manifestUrl ? 'spin' : ''} /></button>
-                    <button className="icon-button danger" onClick={() => { setRepositories((current) => current.filter((entry) => entry.manifestUrl !== repository.manifestUrl)); notify(`${repository.name} removed.`); }} aria-label={`Remove ${repository.name}`}><Trash2 size={17} /></button>
+                    <button className="icon-button danger" onClick={() => {
+                      if (!window.confirm(`Remove the ${repository.name} repository and its provider settings?`)) return;
+                      setRepositories((current) => current.filter((entry) => entry.manifestUrl !== repository.manifestUrl));
+                      notify(`${repository.name} removed.`);
+                    }} aria-label={`Remove ${repository.name}`}><Trash2 size={17} /></button>
                   </div>
                 </div>
                 {isExpanded && (
@@ -506,7 +529,11 @@ const ExtensionsView: React.FC<ExtensionsProps> = ({
                     <Toggle checked={repo.enabled} onChange={(enabled) => setPluginRepositories((current) => current.map((entry) => entry.url === repo.url ? { ...entry, enabled } : entry))} label={`Toggle ${repo.name}`} />
                     <button className="icon-button" onClick={() => setExpanded(isOpen ? null : repo.url)} aria-label={`Show plugins of ${repo.name}`}>{isOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</button>
                     <button className="icon-button" onClick={() => refreshPluginRepo(repo)} disabled={busy === repo.url} aria-label={`Refresh ${repo.name}`}><RefreshCw size={17} className={busy === repo.url ? 'spin' : ''} /></button>
-                    <button className="icon-button danger" onClick={() => { setPluginRepositories((current) => current.filter((entry) => entry.url !== repo.url)); notify(`${repo.name} removed.`); }} aria-label={`Remove ${repo.name}`}><Trash2 size={17} /></button>
+                    <button className="icon-button danger" onClick={() => {
+                      if (!window.confirm(`Remove the ${repo.name} plugin repository?`)) return;
+                      setPluginRepositories((current) => current.filter((entry) => entry.url !== repo.url));
+                      notify(`${repo.name} removed.`);
+                    }} aria-label={`Remove ${repo.name}`}><Trash2 size={17} /></button>
                   </div>
                 </div>
                 {isOpen && (

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import TelegramAccount from './TelegramAccount';
 import { bridgeRpcAvailable } from '../services/androidBridge';
 import type { MediaItem, StreamResult } from '../types';
@@ -28,6 +28,8 @@ export default function TelegramView({ onPlay, profileId }: { profileId: string;
   const [withheld, setWithheld] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** A fast double submit can beat the `busy` state; only the newest load wins. */
+  const loadRequestRef = useRef(0);
 
   async function load(target?: TelegramLink, options: { before?: number; query?: string } = {}) {
     if (busy) return;
@@ -35,10 +37,12 @@ export default function TelegramView({ onPlay, profileId }: { profileId: string;
       setError('Enter a public Telegram channel or post link.');
       return;
     }
+    const request = ++loadRequestRef.current;
     setError('');
     setBusy(true);
     try {
       const page = await loadTelegramVideos(target, options.before, options.query);
+      if (request !== loadRequestRef.current) return;
       setTitle(page.title);
       setLink(target);
       setQuery(options.query || '');
@@ -48,9 +52,11 @@ export default function TelegramView({ onPlay, profileId }: { profileId: string;
         ? [...current, ...page.videos.filter((next) => !current.some((item) => item.id === next.id))]
         : page.videos);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load this channel.');
+      if (request === loadRequestRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not load this channel.');
+      }
     } finally {
-      setBusy(false);
+      if (request === loadRequestRef.current) setBusy(false);
     }
   }
 

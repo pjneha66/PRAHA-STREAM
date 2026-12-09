@@ -181,6 +181,23 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
     setDetail(null);
   };
 
+  // Keep the catalog from scrolling behind the detail sheet and reader.
+  useEffect(() => {
+    if (!detail && !reader) return;
+    document.body.classList.add('modal-open');
+    return () => document.body.classList.remove('modal-open');
+  }, [detail, reader]);
+
+  // Escape closes the details; the reader handles its own Escape and stays on
+  // top, so skip this handler while it is open.
+  useEffect(() => {
+    if (!detail || reader) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeDetail(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, reader]);
+
   const openDetail = useCallback(async (item: MangaItem) => {
     const request = ++detailRequest.current;
     setDetail(item);
