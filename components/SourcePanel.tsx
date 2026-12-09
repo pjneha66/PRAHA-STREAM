@@ -272,8 +272,8 @@ const SourcePanel: React.FC<SourcePanelProps> = ({
             <label>Codec <select value={codec} onChange={(event) => setCodec(event.target.value)}><option value="all">All codecs</option><option>HEVC</option><option>H.264</option><option>AV1</option><option>Unknown</option></select></label>
             <label>Subtitles <select value={subtitles} onChange={(event) => setSubtitles(event.target.value)}><option value="all">Any</option><option value="available">Reported</option><option value="unknown">Not reported</option></select></label>
             {hasFilters && <button className="button button-secondary button-small" onClick={() => { setQuality('all'); setProvider('all'); setLanguage('all'); setCodec('all'); setSubtitles('all'); }}>Clear filters</button>}
+            {onPreferredSourceChange && <p className="source-preference-hint">Star a provider to give it priority across titles. Subtitle filters use only metadata reported by the stream.</p>}
           </div>
-          {onPreferredSourceChange && <p className="source-preference-hint">Star a provider to give it priority across titles. Subtitle filters use only metadata reported by the stream.</p>}
         </details>
         <button className="icon-button source-refresh" onClick={onRefresh} disabled={loading} aria-label="Refresh streams" title="Refresh streams"><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
       </div>

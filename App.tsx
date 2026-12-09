@@ -47,7 +47,7 @@ import { animeService } from './services/animeService';
 import { imdxService } from './services/imdxService';
 import { DEFAULT_HOME_ROWS, normalizeHomeRows, readHomeCache, writeHomeCache } from './services/homeCache';
 import type { HomeRowSettings } from './services/homeCache';
-import { configureAppDns, exitAndroidApp, exportBackupFile, getNativeAppVersion, nativeVlcStop, prahaRpc } from './services/androidBridge';
+import { configureAppDns, exitAndroidApp, exportBackupFile, getNativeAppVersion, isAndroidApp, nativeVlcStop, prahaRpc } from './services/androidBridge';
 import { createBackupBundle, scrobbleWatchProgress, validateAndParseBackup } from './services/backupSyncService';
 import { checkForUpdates, type UpdateInfo } from './services/autoUpdateService';
 import { OctaveMusicService, type MusicTrack } from './services/musicService';
@@ -901,7 +901,9 @@ const App: React.FC = () => {
     setEmbedState(null);
     setReadingTarget(null);
     setView(next);
-    window.scrollTo({ top: 0, behavior: settings.reduceMotion ? 'auto' : 'smooth' });
+    // Smooth scrolling across a page swap animates against content that is
+    // being replaced, which stalls the Android WebView instead of gliding.
+    window.scrollTo({ top: 0, behavior: settings.reduceMotion || isAndroidApp() ? 'auto' : 'smooth' });
   };
 
   const toggleWatchlist = (item: MediaItem, defaultStatus: LibraryStatus = 'plan') => {

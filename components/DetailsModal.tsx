@@ -271,7 +271,7 @@ const DetailsModal: React.FC<{
               <span>{item.year || '—'}</span>
               {item.runtime && <><i /><span>{item.runtime}</span></>}
               {item.maturity && <span className="maturity-badge">{item.maturity}</span>}
-              {item.director && <><i /><span>By {item.director}</span></>}
+              {item.director && <span className="details-director">By {item.director}</span>}
             </div>
 
             {item.genres.length > 0 && (

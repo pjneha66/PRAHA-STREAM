@@ -293,7 +293,7 @@ const Navigation: React.FC<NavigationProps> = ({
               ref={searchRef}
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
-              placeholder="Search movies, shows, anime, and sources…"
+              placeholder="Search movies, shows & anime"
               aria-label="Search movies, shows, and anime"
             />
             {query ? (

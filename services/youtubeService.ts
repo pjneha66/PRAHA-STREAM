@@ -235,6 +235,24 @@ export function formatDuration(totalSeconds?: number): string | undefined {
 
 export const thumbFor = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
+/* Device locale grouping turned counts into lakh digits ("5,23,35,647") on
+   en-IN phones; YouTube itself always groups by thousands. */
+export function formatCount(value: number | string | undefined): string | undefined {
+  const count = typeof value === 'string' ? Number(value) : value;
+  if (typeof count !== 'number' || !Number.isFinite(count)) return undefined;
+  return new Intl.NumberFormat('en-US').format(count);
+}
+
+/* Watch pages report an ISO timestamp; render it as a readable date and let
+   anything unparseable through untouched. */
+export function formatPublished(value: string | undefined): string | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
+  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
 export function textOf(value: unknown): string | undefined {
   if (typeof value === 'string') return value.trim() || undefined;
   if (!value || typeof value !== 'object') return undefined;
@@ -518,8 +536,8 @@ export async function fetchYoutubeChannel(channelId: string): Promise<YtChannelF
       channel: feedTitle,
       channelId,
       thumbnail: /<media:thumbnail[^>]*url="([^"]+)"/.exec(entry)?.[1] || thumbFor(id),
-      published: published ? new Date(published).toLocaleDateString() : undefined,
-      views: stars ? `${Number(stars).toLocaleString()} ratings` : undefined,
+      published: formatPublished(published),
+      views: stars ? `${formatCount(stars)} ratings` : undefined,
     });
   }
   if (!videos.length) throw new Error('This channel has no public uploads in its feed.');
@@ -671,9 +689,9 @@ export async function fetchYoutubeDetail(videoId: string): Promise<YtDetail> {
     channel: String(details.author ?? micro.ownerChannelName ?? 'YouTube'),
     channelId,
     channelAvatar: channelId ? `https://yt3.googleusercontent.com/${channelId}` : undefined,
-    views: typeof details.viewCount === 'string' ? `${Number(details.viewCount).toLocaleString()} views` : undefined,
-    published: String(microPlayer.publishDate ?? details.publishDate ?? '') || undefined,
-    likes: typeof details.likeCount === 'string' ? Number(details.likeCount).toLocaleString() : undefined,
+    views: typeof details.viewCount === 'string' ? `${formatCount(details.viewCount)} views` : undefined,
+    published: formatPublished(String(microPlayer.publishDate ?? details.publishDate ?? '')),
+    likes: typeof details.likeCount === 'string' ? formatCount(details.likeCount) : undefined,
     lengthSeconds,
     live: Boolean(details.isLiveContent || details.isLive),
     thumbnail: (typeof bestThumb?.url === 'string' ? String(bestThumb.url) : undefined) || thumbFor(videoId),

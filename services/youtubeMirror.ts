@@ -17,7 +17,7 @@
 
 import { nativeFetchText } from './androidBridge';
 import {
-  formatDuration, thumbFor, youtubeEmbedUrl,
+  formatCount, formatDuration, formatPublished, thumbFor, youtubeEmbedUrl,
   type YtChapter, type YtChannelFeed, type YtDetail, type YtHome, type YtSearchResult,
   type YtShelf, type YtVideo,
 } from './youtubeService';
@@ -287,7 +287,7 @@ export function pipedVideo(entry: PipedStream): YtVideo | null {
     title: str(entry.title) || 'Untitled video',
     channel: str(entry.uploaderName),
     channelId: str(entry.uploaderUrl)?.replace(/^\/channel\//, ''),
-    views: (num(entry.views) ?? -1) >= 0 ? `${(num(entry.views) ?? 0).toLocaleString()} views` : undefined,
+    views: (num(entry.views) ?? -1) >= 0 ? `${formatCount(num(entry.views) ?? 0)} views` : undefined,
     published: publishedText(entry.uploadedDate, entry.uploaded),
     duration: duration && duration > 0 ? formatDuration(duration) : undefined,
     thumbnail: str(entry.thumbnail) || thumbFor(id),
@@ -325,7 +325,7 @@ function invidiousVideo(entry: InvidiousVideo): YtVideo | null {
     title: str(entry.title) || 'Untitled video',
     channel: str(entry.author),
     channelId: str(entry.authorId),
-    views: str(entry.viewCountText) || (views !== undefined && views >= 0 ? `${views.toLocaleString()} views` : undefined),
+    views: str(entry.viewCountText) || (views !== undefined && views >= 0 ? `${formatCount(views)} views` : undefined),
     published: str(entry.publishedText) || publishedText(undefined, entry.published),
     duration: length && length > 0 ? formatDuration(length) : undefined,
     thumbnail: str(bestThumb?.url) || thumbFor(id),
@@ -562,7 +562,7 @@ export async function fetchMirrorChannel(channelId: string): Promise<YtChannelFe
     avatar: str(payload.avatarUrl) || str(avatarThumbs[avatarThumbs.length - 1]?.url),
     banner: str(payload.bannerUrl),
     subscribers: num(payload.subscriberCount) !== undefined
-      ? `${(num(payload.subscriberCount) as number).toLocaleString()} subscribers`
+      ? `${formatCount(num(payload.subscriberCount))} subscribers`
       : str(payload.subCountText),
     videos,
   };
@@ -716,13 +716,13 @@ export async function fetchMirrorDetail(videoId: string): Promise<YtDetail> {
     channelId: uploaderUrl?.replace(/^\/channel\//, ''),
     channelAvatar: str(payload.uploaderAvatar) || str((payload.authorThumbnails as Array<Record<string, unknown>> | undefined)?.[0]?.url),
     channelSubscribers: num(payload.uploaderSubscriberCount) !== undefined
-      ? `${(num(payload.uploaderSubscriberCount) as number).toLocaleString()} subscribers`
+      ? `${formatCount(num(payload.uploaderSubscriberCount))} subscribers`
       : str(payload.subCountText),
     views: num(payload.views) !== undefined
-      ? `${(num(payload.views) as number).toLocaleString()} views`
+      ? `${formatCount(num(payload.views))} views`
       : str(payload.viewCountText),
-    published: str(payload.uploadDate) || str(payload.publishedText),
-    likes: num(payload.likes) !== undefined ? (num(payload.likes) as number).toLocaleString() : str(payload.likeCount),
+    published: formatPublished(str(payload.uploadDate)) ?? str(payload.publishedText),
+    likes: formatCount(num(payload.likes)) ?? str(payload.likeCount),
     lengthSeconds: num(payload.duration) ?? num(payload.lengthSeconds),
     live: Boolean(payload.livestream ?? payload.liveNow),
     thumbnail: str(payload.thumbnailUrl) || str(bestThumb?.url) || thumbFor(videoId),

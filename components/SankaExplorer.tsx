@@ -1306,7 +1306,7 @@ const SankaExplorer: React.FC<ReadingLibraryProps & { prefillQuery?: string; adu
                     <h2 id="sanka-reader-title">{selectedChapter.title}</h2>
                   </div>
                   {alternateEditions.length > 0 && (
-                    <button type="button" className="button button-secondary button-small" onClick={() => {
+                    <button type="button" className="button button-secondary button-small sanka-reader-sources" onClick={() => {
                       setReaderImages(null);
                       requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('#comic-editions button')?.focus());
                     }}>Sources</button>

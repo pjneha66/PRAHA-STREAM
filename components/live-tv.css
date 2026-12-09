@@ -58,7 +58,7 @@
   border: 0;
   background: transparent;
   color: var(--ltv-muted);
-  padding: 10px 4px;
+  padding: 13px 4px;
   font-size: 12px;
   font-weight: 600;
   border-bottom: 2px solid transparent;
@@ -408,8 +408,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: 36px;
   padding: 0 13px;
+  position: relative;
   border-radius: 999px;
   border: 1px solid var(--ltv-line);
   background: rgba(255, 255, 255, 0.04);
@@ -421,6 +422,7 @@
   transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
 }
 
+.ltv-pill::after { content: ''; position: absolute; inset: -4px 0; }
 .ltv-pill:hover { color: var(--ltv-text); background: rgba(255, 255, 255, 0.09); }
 .ltv-pill:active { transform: scale(0.96); }
 .ltv-pill svg { width: 14px; height: 14px; flex: 0 0 auto; }
@@ -919,8 +921,11 @@
   gap: 12px;
   overflow-x: auto;
   padding-bottom: 6px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
+
+.ltv-chips::-webkit-scrollbar,
+.ltv-match-shelf::-webkit-scrollbar { display: none; }
 
 /* MatchGuide panel */
 .ltv-match-guide {

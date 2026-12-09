@@ -339,6 +339,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .hero h1 { max-width: 620px; margin: 0 0 14px; font-size: clamp(36px, 4.2vw, 64px); font-weight: 760; line-height: 1.02; letter-spacing: -2.4px; text-wrap: balance; }
 .hero-meta, .details-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--text); font-size: 12px; font-weight: 600; }
 .hero-meta > i, .details-meta > i, .source-title-art + div p > i { width: 4px; height: 4px; border-radius: 50%; background: var(--muted-2); }
+/* Credits start their own line; without this the preceding dot is left dangling
+   at the end of the wrapped meta row. */
+.details-meta > .details-director { flex-basis: 100%; }
 .hero-rating { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
 .maturity-badge { padding: 3px 7px; border: 1px solid rgba(255,255,255,.24); border-radius: 6px; color: var(--text); font-size: 10px; font-weight: 700; }
 .hero-content > p { display: -webkit-box; overflow: hidden; max-width: 560px; margin: 14px 0 22px; color: var(--muted); font-size: 14px; line-height: 1.7; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
@@ -1246,7 +1249,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .sanka-inline-error { color: var(--danger); font-size: 12px; }
 .sanka-reader-backdrop { position: fixed; inset: 0; z-index: 130; display: flex; justify-content: center; padding: 0; background: var(--bg); }
 .sanka-reader { display: flex; flex-direction: column; width: min(940px,100%); height: 100%; background: var(--bg); }
-.sanka-reader-header { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 58px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: rgba(16,18,22,.98); }
+.sanka-reader-header { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 58px; padding: calc(8px + var(--phone-safe-top, 0px)) 14px 8px; border-bottom: 1px solid var(--line); background: rgba(16,18,22,.98); }
 .sanka-reader-header > div { min-width: 0; flex: 1; }
 .sanka-reader-header small { display: block; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .sanka-reader-header h2 { overflow: hidden; margin: 2px 0 0; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
@@ -1852,9 +1855,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .sidebar { display: none; }
   .main-column { padding-bottom: 67px; }
   .topbar { gap: 10px; height: 66px; padding: 0 14px; }
-  .mobile-brand { display: flex; align-items: center; gap: 7px; padding: 0; background: none; }
+  .mobile-brand { position: relative; display: flex; align-items: center; gap: 7px; padding: 0; background: none; }
   .mobile-brand .brand-mark { width: 29px; height: 29px; border-radius: 9px; }
   .mobile-brand b { display: none; }
+  /* Small marks in the top bar keep their size but take a 44px tap area. */
+  .mobile-brand::after, .top-avatar-btn::after { content: ''; position: absolute; inset: -8px; }
+  .top-avatar-btn { position: relative; }
+  .top-avatar-btn::after { inset: -5px; }
   .global-search { width: auto; min-width: 0; flex: 1; height: 37px; }
   .global-search input { font-size: 14px; }
   .global-search kbd, .top-source-button, .top-avatar { display: none; }
@@ -2065,6 +2072,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .media-card-copy strong { font-size: 12px; }
   .media-card-copy > span { font-size: 10px; }
   .watchlist-button { opacity: 1; width: 30px; height: 30px; }
+  /* The 30px pill stays visually small, but its tap area reaches the 44px
+     touch minimum so the corner of a poster is not a precision target. */
+  .watchlist-button::before { content: ''; position: absolute; inset: -7px; }
   .source-banner { flex-direction: column; align-items: flex-start; padding: 21px; }
   .source-banner-copy { gap: 13px; }
   .source-banner-icon { width: 40px; height: 40px; }
@@ -2161,6 +2171,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .sanka-detail-modal { width: 100%; max-height: 95vh; border-radius: 18px 18px 0 0; }
   .sanka-reader-footer .button { min-height: 38px; }
   .sanka-reader-footer > span { max-width: 75px; }
+  /* Five controls overflowed a 360-390px header; editions are reachable from
+     the detail sheet before opening, and the footer already shows the count. */
+  .sanka-reader-header { gap: 8px; padding: calc(8px + var(--phone-safe-top, 0px)) 10px 8px; }
+  .sanka-reader-header .sanka-reader-sources,
+  .sanka-reader-header .sanka-page-count { display: none; }
+  .sanka-reader-header .button-small { padding: 0 10px; }
   .details-modal, .source-modal { width: 100%; max-height: 96vh; border-radius: 22px 22px 0 0; }
   html:has(.details-modal-shell) { overflow: hidden; }
   body:has(.details-modal-shell) > #root { visibility: hidden; contain: paint; }
@@ -2189,7 +2205,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .source-header { padding: 16px 14px; gap: 12px; }
   .source-header h2 { font-size: 17px; }
   .source-header p { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+  /* Native selects take the width of their longest option; let them shrink and
+     give Season/Episode one row each half of the sheet. */
   .episode-picker { padding: 10px 14px; }
+  .episode-picker > span { flex: 1 1 100%; }
+  .episode-picker label { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .episode-picker select { width: 100%; min-width: 0; }
+  /* Anchor the filter popover to the toolbar instead of the summary, so it
+     cannot run past the right edge of a 360-390px sheet. */
+  .source-toolbar { position: relative; }
+  .source-filters { position: static; }
+  .source-filters .source-filter-bar { top: calc(100% + 4px); left: 14px; right: 14px; width: auto; margin: 0; }
   .source-toolbar { padding: 10px 14px; gap: 10px; }
   .source-search-status { font-size: 12px; }
   .stream-list { padding: 8px 12px 12px; }
@@ -3793,10 +3819,28 @@ html.player-vlc-active .app-shell,
     contain-intrinsic-size: none;
   }
   .android-app .page-enter { animation: none; }
-  .android-app :is(.modal-backdrop, .sanka-modal-backdrop, .mr-bar, .mr-edge, .archive-paged-zone, .archive-reader-scrub, .music-bar, .audiobook-bar, .yt-topbar) {
+  .android-app :is(.modal-backdrop, .sanka-modal-backdrop, .mobile-more-backdrop, .profile-picker-backdrop, .mr-bar, .mr-edge, .archive-paged-zone, .archive-reader-scrub, .music-bar, .audiobook-bar, .yt-topbar) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  /* The editorial and premium layers re-added live blur to the sticky topbar and
+     to every secondary button and tab track. Each blurred layer re-reads the
+     page behind it, so a tab switch or a sheet opening stalls the WebView while
+     dozens of them are re-rasterized. These surfaces are opaque enough by
+     design that dropping the blur looks identical. */
+  .android-app :is(
+    .topbar, .button-glass, .hero-save, .hero-pagination button, .row-controls button,
+    .continue-play, .continue-timestamp, .rating-badge, .watchlist-button,
+    .filter-pills, .extension-tabs, .explore-tabs, .cloudstream-subtabs,
+    .button-secondary, .toast
+  ) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .android-app :is(.filter-pills, .extension-tabs, .explore-tabs, .cloudstream-subtabs) {
+    background: var(--bg-soft);
+  }
+  .android-app .button-secondary { background: var(--surface-2); }
   .android-app .mr-bar { background: var(--bg-soft); }
   .topbar { padding-top: max(14px, var(--phone-safe-top)); }
   .mobile-nav {
@@ -3879,7 +3923,7 @@ html.player-vlc-active .app-shell,
   background: var(--bg-soft);
 }
 .reading-tab {
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px;
   border-radius: 8px;
   background: transparent;
@@ -3899,7 +3943,7 @@ html.player-vlc-active .app-shell,
   margin: 0 0 10px;
 }
 .reading-search > input, .reading-search .books-search-field input { font-size: 16px; }
-.reading-search .button { flex: none; min-height: 36px; padding: 8px 14px; }
+.reading-search .button { flex: none; min-height: 44px; padding: 8px 16px; }
 .reading-search .books-search-field { min-height: 48px; }
 .reading-controls, .sanka-toolbar.reading-controls {
   display: flex;

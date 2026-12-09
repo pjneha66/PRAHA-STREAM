@@ -394,13 +394,16 @@ html { background: var(--bg); }
   .global-search input { font-size: 14px; }
   .main-content { padding: 0 14px max(104px, calc(84px + env(safe-area-inset-bottom))); }
 
+  /* A percentage height inside `height:auto` collapses to auto, which left the
+     copy pinned to the top of the tall hero. Let the content size the hero and
+     bottom-align the copy itself. */
   .hero {
     height: auto;
-    min-height: min(70dvh, 600px);
+    min-height: 0;
     margin-top: 12px;
     border-radius: 18px;
   }
-  .hero-content { width: 100%; padding: 18px 18px 24px; }
+  .hero-content { width: 100%; height: auto; min-height: min(70dvh, 560px); padding: 18px 18px 30px; }
   .hero-empty,
   .hero-loading { min-height: 0; }
   .hero h1 { font-size: clamp(30px, 9.5vw, 42px); letter-spacing: -0.03em; }
@@ -458,7 +461,8 @@ html { background: var(--bg); }
 }
 
 @media (max-width: 390px) {
-  .hero { min-height: 64dvh; }
+  .hero { min-height: 0; }
+  .hero-content { min-height: 64dvh; }
   .hero-empty,
   .hero-loading { min-height: 0; }
   .hero h1 { font-size: clamp(26px, 9vw, 34px); }

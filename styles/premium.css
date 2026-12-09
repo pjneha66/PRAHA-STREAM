@@ -4,21 +4,15 @@
 
 /* ---------- Ambient page glow ---------- */
 
+/* Painted as the element's own background (not a ::before with z-index:-1):
+   no stacking context, so fixed overlays inside a page — manga/Sanka readers,
+   detail sheets — still sit above .mobile-nav. */
 .standard-page {
   position: relative;
-  isolation: isolate;
-}
-
-.standard-page::before {
-  content: '';
-  position: absolute;
-  inset: -40px 0 auto;
-  height: 460px;
-  z-index: -1;
-  pointer-events: none;
-  background:
+  background-image:
     radial-gradient(880px 380px at 24% -8%, rgba(var(--accent-rgb), .07), transparent 62%),
     radial-gradient(680px 320px at 88% 0%, rgba(var(--accent-rgb), .035), transparent 60%);
+  background-repeat: no-repeat;
 }
 
 /* ---------- Glass chrome ---------- */
@@ -349,8 +343,10 @@
 /* ---------- Phone ---------- */
 
 @media (max-width: 680px) {
-  .standard-page::before {
-    height: 320px;
+  .standard-page {
+    background-image:
+      radial-gradient(560px 260px at 18% -6%, rgba(var(--accent-rgb), .06), transparent 62%),
+      radial-gradient(420px 220px at 92% 0%, rgba(var(--accent-rgb), .03), transparent 60%);
   }
 
   .settings-card {

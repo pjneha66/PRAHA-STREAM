@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.47** · Android phone release: [v2.11.47](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.47)
+Current version: **2.11.48** · Android phone release: [v2.11.48](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.48)
 
-**What's new in 2.11.47** — a premium visual pass across every screen (ambient accent glow, squircle cards, pill controls, glass chrome, larger Settings typography), the redesigned "Who's watching?" profile gate, and a full theme-token audit so all screens follow the active theme.
+**What's new in 2.11.48** — Android tab switches and detail sheets no longer stall the WebView (live blur removed from sticky chrome, instant scroll on page changes), YouTube counts use thousands grouping with readable publish dates and the MeeTube extras are wired in, the hero copy is bottom-aligned on phones, overlays stack above the bottom nav again, and a phone UI pass adds 44dp touch targets, clean Live TV rails and tidier source filters.
 
 ---
 

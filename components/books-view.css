@@ -23,7 +23,8 @@
 .books-search-field > svg { flex: 0 0 auto; }
 .books-search-field input, .books-search-field input:focus-visible { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 13px; padding-left: 9px; }
 .books-search-field input::placeholder { color: var(--muted-2); }
-.search-clear { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; }
+.search-clear { position: relative; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; }
+.search-clear::after { content: ''; position: absolute; inset: -8px; }
 
 .books-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid rgba(var(--accent-rgb), 0); border-radius: 10px; background: rgba(248, 113, 113, .1); border-color: rgba(248, 113, 113, .3); color: #f87171; font-size: 12px; }
 .books-error button { display: flex; align-items: center; gap: 4px; margin-left: auto; background: transparent; color: var(--text); font-size: 12px; }
