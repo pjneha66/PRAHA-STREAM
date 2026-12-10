@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.49** · Android phone release: [v2.11.49](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.49)
+Current version: **2.11.50** · Android phone release: [v2.11.50](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.50)
 
-**What's new in 2.11.49** — CloudStream repositories behind Cloudflare install again (the request queue no longer deadlocks), installed extension versions now match the manifest on disk after a reload, and removing a repository asks first and says its extensions are uninstalled with it. Media3 playback adds a VOD disk cache, a 30-second rewind buffer and ±300 ms seek tolerance for smoother loading, with live streams left uncached.
+**What's new in 2.11.50** — Details pages show multi-source MDBList ratings (RT, Metacritic, Trakt, Letterboxd, MAL) and mirror your watchlist when an MDBList key is set; Premiumize joins Real-Debrid, AllDebrid and TorBox as a debrid provider. The player adds night-mode audio levelling, lock-screen/now-playing metadata, tunable buffers, a startup watchdog with failure recovery, an HLS SPS/PPS fix, a browser User-Agent fallback on 403/428, and correct subtitle charset and RTL handling.
 
 ---
 

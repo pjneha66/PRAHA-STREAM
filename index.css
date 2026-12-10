@@ -342,6 +342,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Credits start their own line; without this the preceding dot is left dangling
    at the end of the wrapped meta row. */
 .details-meta > .details-director { flex-basis: 100%; }
+.details-ext-rating { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.details-ext-rating b { color: var(--text); font-weight: 800; }
 .hero-rating { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
 .maturity-badge { padding: 3px 7px; border: 1px solid rgba(255,255,255,.24); border-radius: 6px; color: var(--text); font-size: 10px; font-weight: 700; }
 .hero-content > p { display: -webkit-box; overflow: hidden; max-width: 560px; margin: 14px 0 22px; color: var(--muted); font-size: 14px; line-height: 1.7; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }

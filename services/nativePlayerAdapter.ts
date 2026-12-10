@@ -44,6 +44,15 @@ export interface NativeLoadOptions {
   isLive?: boolean;
 }
 
+export interface NativeErrorDetails {
+  /** Media3's `errorCodeName`, e.g. `ERROR_CODE_IO_BAD_HTTP_STATUS`. */
+  code?: string;
+  /** HTTP status when the source answered with a failure. */
+  httpStatus?: number;
+  /** Reopening the same source at the current position may succeed. */
+  reopenable?: boolean;
+}
+
 export interface NativeEngineHandle {
   id: NativeEngineId;
   label: string;
@@ -69,7 +78,7 @@ export interface NativeEngineHandle {
   onTracks(listener: (tracks: NormalizedTrack[]) => void): () => void;
   /** `reason` is mpv's EndFileReason or `'EndFile'` for Media3. */
   onEnd(listener: (reason: string, error: string) => void): () => void;
-  onError(listener: (message: string) => void): () => void;
+  onError(listener: (message: string, details?: NativeErrorDetails) => void): () => void;
   destroy(): Promise<void>;
 }
 
@@ -163,7 +172,11 @@ function media3Handle(): NativeEngineHandle {
     })),
     onTracks: (listener) => media3Engine.onTracks((tracks) => listener(tracks.map(toNormalizedTrack))),
     onEnd: (listener) => media3Engine.onEnd(() => listener('Eof', '')),
-    onError: (listener) => media3Engine.onError(listener),
+    onError: (listener) => media3Engine.onError((event) => listener(event.message, {
+      code: event.code || undefined,
+      httpStatus: event.httpStatus,
+      reopenable: event.reopenable,
+    })),
     destroy: () => media3Engine.destroy(),
   };
 }

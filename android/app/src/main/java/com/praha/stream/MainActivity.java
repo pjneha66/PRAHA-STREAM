@@ -41,6 +41,7 @@ import androidx.webkit.WebViewCompat.WebMessageListener;
 
 import com.praha.stream.mpv.PrahaMpvPlugin;
 import com.praha.stream.media3.PrahaMedia3Plugin;
+import com.praha.stream.nowplaying.PrahaNowPlayingPlugin;
 import com.praha.stream.torr.PrahaTorrServerPlugin;
 
 import org.json.JSONArray;
@@ -233,6 +234,7 @@ public class MainActivity extends com.hikari.app.MainActivity {
             registerPlugin(PrahaMpvPlugin.class);
         }
         registerPlugin(PrahaMedia3Plugin.class);
+        registerPlugin(PrahaNowPlayingPlugin.class);
         registerPlugin(PrahaTorrServerPlugin.class);
         super.onCreate(savedInstanceState);
         // Extensions get this activity for dialogs and toasts, and PluginManager

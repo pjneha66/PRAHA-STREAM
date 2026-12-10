@@ -88,6 +88,17 @@
 
         <service android:name=".download.PrahaDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
 
+        <!-- Lock-screen / notification transport controls for every native engine. -->
+        <service
+            android:name=".nowplaying.PrahaNowPlayingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".nowplaying.PrahaNowPlayingActionReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

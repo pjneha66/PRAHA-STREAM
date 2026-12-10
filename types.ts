@@ -1,6 +1,6 @@
 import type { HikiTitle } from './services/hikariExtensions';
 import type { RuleScraperTitle } from './services/ruleScraper';
-export const APP_VERSION = '2.11.49';
+export const APP_VERSION = '2.11.50';
 
 export type MediaType = 'movie' | 'series';
 export type AppView = 'home' | 'anime' | 'sanka' | 'manga' | 'livetv' | 'audiobooks' | 'music' | 'video-downloads' | 'dubbing' | 'telegram' | 'books' | 'novels' | 'discover' | 'flow' | 'library' | 'explore' | 'collections' | 'cloudstream' | 'extensions' | 'calendar' | 'settings';
@@ -555,10 +555,16 @@ export interface IntroSegment {
   label: 'Skip Intro' | 'Skip Outro' | 'Skip Recap';
 }
 
-export type DebridProvider = 'none' | 'realdebrid' | 'alldebrid' | 'torbox';
+export type DebridProvider = 'none' | 'realdebrid' | 'alldebrid' | 'torbox' | 'premiumize';
 
 export interface DebridSettings {
   provider: DebridProvider;
+  apiKey: string;
+}
+
+/** Optional MDBList account: multi-source ratings and an outbound watchlist mirror. */
+export interface MdbListSettings {
+  /** Personal API key from mdblist.com → Account → API. Empty means off. */
   apiKey: string;
 }
 
@@ -600,6 +606,9 @@ export type SubtitlePosition = 'bottom' | 'top' | 'middle';
  * There is no browser mpv, so the web build always ends up on `web`.
  */
 export type PlayerEngineId = 'mpv' | 'media3' | 'web';
+
+/** Dialogue boost on the native Media3 engine (upward compression). */
+export type NightModeId = 'off' | 'light' | 'medium' | 'strong';
 
 /** Settings for the built-in mpvRx-style player. Persisted with the rest of the app. */
 export interface PlayerSettings {
@@ -644,6 +653,22 @@ export interface PlayerSettings {
   landscapeLock: boolean;
   /** Show Skip Intro / Skip Outro button when segment timestamps are detected. */
   skipIntro: boolean;
+  /** Dialogue boost while playing through Media3. mpv has its own volume chain. */
+  nightMode?: NightModeId;
+  /** Replace the RAM-tier buffer profile with the values below. */
+  bufferTuning?: boolean;
+  /** Seconds of read-ahead before playback starts. */
+  bufferMinSec: number;
+  /** Seconds of read-ahead at most. */
+  bufferMaxSec: number;
+  /** Seconds buffered before the first frame. */
+  bufferStartSec: number;
+  /** Seconds buffered before resuming after a stall. */
+  bufferRebufferSec: number;
+  /** Seconds kept behind the playhead for instant rewind. */
+  bufferBackSec: number;
+  /** Disk cache ceiling in MB; 0 keeps the RAM-tier budget. */
+  bufferCacheMb: number;
 }
 
 export type AppThemeAccent =
@@ -691,6 +716,8 @@ export interface AppSettings {
   debrid: DebridSettings;
   /** Optional Trakt / Simkl scrobbling credentials. */
   sync: SyncSettings;
+  /** Optional MDBList key for multi-source ratings and watchlist mirroring. */
+  mdblist: MdbListSettings;
   /** Enhanced D-Pad / Android TV spatial remote navigation. */
   dpadNavigation: boolean;
   /** Show the Netflix-style "Who's watching?" profile screen at the start of each session. */

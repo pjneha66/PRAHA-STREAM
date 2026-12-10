@@ -9,6 +9,9 @@ import {
 import { mpvAvailable } from '../../services/mpvBridge';
 import { media3Available, PrahaMedia3 } from '../../services/media3Bridge';
 import {
+  hideNowPlaying, onNowPlayingControl, showNowPlaying, updateNowPlaying,
+} from '../../services/nowPlaying';
+import {
   createNativeEngine, type NativeEngineHandle, type NativeEngineId, type NativeSnapshot,
 } from '../../services/nativePlayerAdapter';
 import { startNativePlayback, type NativePlaybackSession } from '../../services/nativePlayback';
@@ -946,6 +949,9 @@ export function useMpvEngine({
 
   /** MediaSession API for Android notification shade, lock screen, headsets & TV remotes. */
   useEffect(() => {
+    // Under a native engine the <video> element has no source, and the native
+    // now-playing service owns the card; a WebView session here would be dead.
+    if (nativeActive) return;
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !mediaMeta) return;
     const { media, season, episode } = mediaMeta;
     const subtitle = media.type === 'series' && season
@@ -987,7 +993,7 @@ export function useMpvEngine({
         } catch { /* ignore */ }
       }
     };
-  }, [mediaMeta, onNextEpisode]);
+  }, [mediaMeta, onNextEpisode, nativeActive]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !duration) return;
@@ -999,6 +1005,78 @@ export function useMpvEngine({
       });
     } catch { /* ignore */ }
   }, [currentTime, duration, rate]);
+
+  /**
+   * Native engines draw outside the WebView, so the browser MediaSession above
+   * never travels to the lock screen. The native bridge service gives mpv and
+   * Media3 the same card and routes its buttons back into the live session.
+   */
+  const nowPlayingSubtitle = mediaMeta
+    ? mediaMeta.media.type === 'series' && mediaMeta.season
+      ? `Season ${mediaMeta.season} · Episode ${mediaMeta.episode || 1}`
+      : mediaMeta.media.year || 'PRAHA STREAM'
+    : '';
+
+  useEffect(() => {
+    if (!nativeActive || !mediaMeta) return;
+    void showNowPlaying({
+      title: mediaMeta.media.title,
+      subtitle: nowPlayingSubtitle,
+      artworkUrl: mediaMeta.media.poster || undefined,
+      isPlaying: playing,
+      positionMs: Math.round((currentTime || 0) * 1_000),
+      durationMs: Math.round((duration || 0) * 1_000),
+    });
+    return () => { void hideNowPlaying(); };
+    // The card is re-shown only when the title or engine changes; progress is
+    // pushed by the lighter effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeActive, mediaMeta]);
+
+  const nowPlayingSecond = Math.round(currentTime);
+  const nowPlayingDuration = Math.round(duration);
+  useEffect(() => {
+    if (!nativeActive || !mediaMeta) return;
+    void updateNowPlaying({
+      title: mediaMeta.media.title,
+      subtitle: nowPlayingSubtitle,
+      artworkUrl: mediaMeta.media.poster || undefined,
+      isPlaying: playing,
+      positionMs: nowPlayingSecond * 1_000,
+      durationMs: nowPlayingDuration * 1_000,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeActive, mediaMeta, playing, nowPlayingSecond, nowPlayingDuration]);
+
+  useEffect(() => {
+    let remove: (() => void) | null = null;
+    let cancelled = false;
+    void onNowPlayingControl((action, value) => {
+      const native = nativeSessionRef.current;
+      if (!native) return;
+      if (action === 'play') {
+        void native.handle.play().catch(() => undefined);
+        setPlaying(true);
+      } else if (action === 'pause') {
+        void native.handle.pause().catch(() => undefined);
+        setPlaying(false);
+      } else if (action === 'seekBy' && typeof value === 'number') {
+        void native.handle.seekBy(value / 1_000).catch(() => undefined);
+      } else if (action === 'seekTo' && typeof value === 'number') {
+        const at = Math.max(0, value / 1_000);
+        void native.handle.seekTo(at).catch(() => undefined);
+        lastNativeTimeRef.current = at;
+        setCurrentTime(at);
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else remove = fn;
+    });
+    return () => {
+      cancelled = true;
+      remove?.();
+    };
+  }, []);
 
   // A-B loop and frame-rate sampling run on the same animation frame.
   useEffect(() => {

@@ -460,7 +460,7 @@ const PlayerModal: React.FC<{
             <p>
               {debridBusy
                 ? 'Converting magnet infoHash into a direct high-speed HTTP stream…'
-                : 'Connect Real-Debrid, AllDebrid, or TorBox in Settings to play magnets directly in PRAHA, or open in an external torrent/video app.'}
+                : 'Connect Real-Debrid, AllDebrid, Premiumize, or TorBox in Settings to play magnets directly in PRAHA, or open in an external torrent/video app.'}
             </p>
             {debridError && <p className="debrid-inline-error"><CircleAlert size={14} /> {debridError}</p>}
             {torrentError && <p className="debrid-inline-error"><CircleAlert size={14} /> {torrentError}</p>}

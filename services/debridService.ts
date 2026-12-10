@@ -1,4 +1,4 @@
-import type { DebridSettings, StreamResult } from '../types';
+import type { DebridProvider, DebridSettings, StreamResult } from '../types';
 import { nativeFetchText } from './androidBridge';
 
 export function extractInfoHash(stream: Pick<StreamResult, 'infoHash' | 'url'>): string | undefined {
@@ -22,6 +22,17 @@ export function isMagnetOrTorrent(stream: Pick<StreamResult, 'url' | 'infoHash'>
 }
 
 const VIDEO_EXT_RE = /\.(mkv|mp4|webm|avi|m4v|mov|ts|m3u8)$/i;
+
+const DEBRID_LABELS: Record<Exclude<DebridProvider, 'none'>, string> = {
+  realdebrid: 'Real-Debrid',
+  alldebrid: 'AllDebrid',
+  torbox: 'TorBox',
+  premiumize: 'Premiumize',
+};
+
+export function debridLabel(provider: DebridProvider): string {
+  return provider === 'none' ? 'Debrid' : DEBRID_LABELS[provider];
+}
 
 async function resolveRealDebrid(magnet: string, apiKey: string, fileIdx?: number): Promise<string> {
   const auth = { Authorization: `Bearer ${apiKey.trim()}` };
@@ -124,6 +135,46 @@ async function resolveTorBox(magnet: string, apiKey: string): Promise<string> {
   return dlJson.data;
 }
 
+interface PremiumizeContentFile {
+  path?: string;
+  size?: number;
+  link?: string;
+}
+
+/** Largest playable file in a Premiumize directdl response; exported for tests. */
+export function selectPremiumizeLink(content: PremiumizeContentFile[] | undefined): string | null {
+  const files = (content || []).filter((file) => Boolean(file.link) && VIDEO_EXT_RE.test(file.path || ''));
+  const best = [...files].sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+  return best?.link || null;
+}
+
+async function resolvePremiumize(magnet: string, apiKey: string): Promise<string> {
+  const response = await nativeFetchText('https://www.premiumize.me/api/transfer/directdl', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey.trim()}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `src=${encodeURIComponent(magnet)}`,
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Premiumize rejected the API key. Check the token in Settings → Debrid.');
+  }
+  if (!response.ok) throw new Error(`Premiumize returned HTTP ${response.status}.`);
+  const data = JSON.parse(response.data) as {
+    status?: string;
+    message?: string;
+    content?: PremiumizeContentFile[];
+  };
+  if (data.status === 'error') {
+    const message = (data.message || '').toLowerCase();
+    if (message.includes('cache') || message.includes('not found')) {
+      throw new Error('This torrent is not cached on Premiumize yet.');
+    }
+    throw new Error(data.message || 'Premiumize could not resolve this torrent.');
+  }
+  const link = selectPremiumizeLink(data.content);
+  if (!link) throw new Error('Premiumize returned no playable video file.');
+  return link;
+}
+
 // Link-reuse cache (port of Nuvio's stream-link cache): the same torrent on
 // the same provider resolves to the same direct URL for hours — reuse it
 // instead of burning an API call per play. TTL 6h, capped.
@@ -156,7 +207,7 @@ function cacheDebridLink(infoHash: string, provider: string, url: string): void 
 
 export async function resolveDebridStream(stream: StreamResult, debrid: DebridSettings): Promise<StreamResult> {
   if (debrid.provider === 'none' || !debrid.apiKey.trim()) {
-    throw new Error('Configure Real-Debrid, AllDebrid, or TorBox in Settings → Debrid first.');
+    throw new Error('Configure Real-Debrid, AllDebrid, Premiumize, or TorBox in Settings → Debrid first.');
   }
   const magnet = buildMagnetUri(stream);
   if (!magnet.startsWith('magnet:')) {
@@ -171,7 +222,7 @@ export async function resolveDebridStream(stream: StreamResult, debrid: DebridSe
       return {
         ...stream,
         url: cached.url,
-        provider: `${stream.provider || stream.sourceName} · ${debrid.provider === 'realdebrid' ? 'Real-Debrid' : debrid.provider === 'alldebrid' ? 'AllDebrid' : 'TorBox'} (cached link)`,
+        provider: `${stream.provider || stream.sourceName} · ${debridLabel(debrid.provider)} (cached link)`,
       };
     }
   }
@@ -181,12 +232,14 @@ export async function resolveDebridStream(stream: StreamResult, debrid: DebridSe
     directUrl = await resolveRealDebrid(magnet, debrid.apiKey, stream.fileIdx);
   } else if (debrid.provider === 'alldebrid') {
     directUrl = await resolveAllDebrid(magnet, debrid.apiKey);
+  } else if (debrid.provider === 'premiumize') {
+    directUrl = await resolvePremiumize(magnet, debrid.apiKey);
   } else {
     directUrl = await resolveTorBox(magnet, debrid.apiKey);
   }
   if (infoHash) cacheDebridLink(infoHash, debrid.provider, directUrl);
 
-  const label = debrid.provider === 'realdebrid' ? 'Real-Debrid' : debrid.provider === 'alldebrid' ? 'AllDebrid' : 'TorBox';
+  const label = debridLabel(debrid.provider);
   return {
     ...stream,
     url: directUrl,

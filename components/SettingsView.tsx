@@ -20,7 +20,7 @@ import type { JellyfinSnapshot } from '../services/jellyfinService';
 import { PROFILE_PALETTE, ProfileAvatar } from './ProfilePicker';
 import {
   APP_VERSION,
-  AppSettings, AppThemeAccent, DebridProvider, InstalledAddon, NsfwMode, NuvioRepository,
+  AppSettings, AppThemeAccent, DebridProvider, InstalledAddon, NightModeId, NsfwMode, NuvioRepository,
   PlayerEngineId, PlayerSettings, UserProfile,
 } from '../types';
 
@@ -694,7 +694,7 @@ const SettingsView: React.FC<{
               <span><RefreshCw size={19} /></span>
               <div>
                 <h2>Backup, Restore & Sync</h2>
-                <p>Move your entire setup between Web and the PRAHA Android APK, or scrobble to Trakt & Simkl.</p>
+                <p>Move your entire setup between Web and the PRAHA Android APK, scrobble to Trakt &amp; Simkl, or add MDBList ratings.</p>
               </div>
             </div>
             <input
@@ -753,7 +753,18 @@ const SettingsView: React.FC<{
                   onChange={(e) => update('sync', { ...settings.sync, simklToken: e.target.value })}
                 />
               </label>
+              <label>
+                <span>MDBList API key (optional)</span>
+                <input
+                  type="password"
+                  value={settings.mdblist.apiKey}
+                  placeholder="mdblist.com → Account → API"
+                  autoComplete="off"
+                  onChange={(e) => update('mdblist', { ...settings.mdblist, apiKey: e.target.value })}
+                />
+              </label>
             </div>
+            <p className="settings-tv-help">MDBList adds IMDb, TMDB, Trakt, RT, Metacritic, Letterboxd and MAL ratings to title pages, and mirrors library add/remove into your MDBList watchlist. Titles without an IMDb or TMDB id are left untouched.</p>
           </section>
 
           <JellyfinSettings snapshot={jellyfinSnapshot} onSnapshotChange={onJellyfinSnapshotChange} />
@@ -1051,6 +1062,7 @@ const SettingsView: React.FC<{
                 <option value="realdebrid">Real-Debrid · paid</option>
                 <option value="alldebrid">AllDebrid · paid</option>
                 <option value="torbox">TorBox · paid</option>
+                <option value="premiumize">Premiumize · paid</option>
               </select>
             </div>
             {settings.debrid.provider !== 'none' && (
@@ -1070,7 +1082,7 @@ const SettingsView: React.FC<{
               </div>
             )}
             <p className="settings-tv-help">TV tip: enter the token once here; it stays on this device and appears in backups.</p>
-            <p className="api-privacy"><ShieldCheck size={14} /><span><b>Paid:</b> Real-Debrid, AllDebrid and TorBox require your own API token. <b>Free / self-hosted:</b> use a local <b>TorrServer</b> in Network &amp; Torrent Engine, or projects like <b>WebTor</b>, <b>Torrin</b> and <b>StremThru</b>. PRAHA does not bundle a free public cached-debrid service.</span></p>
+            <p className="api-privacy"><ShieldCheck size={14} /><span><b>Paid:</b> Real-Debrid, AllDebrid, TorBox and Premiumize require your own API token. <b>Free / self-hosted:</b> use a local <b>TorrServer</b> in Network &amp; Torrent Engine, or projects like <b>WebTor</b>, <b>Torrin</b> and <b>StremThru</b>. PRAHA does not bundle a free public cached-debrid service.</span></p>
           </section>
 
           {/* Playback & Browsing */}
@@ -1129,6 +1141,39 @@ const SettingsView: React.FC<{
                 <option value="web">Web player</option>
               </select>
             </div>
+            <div className="setting-row">
+              <div>
+                <strong>Night mode</strong>
+                <p>Lifts quiet dialogue and leaves loud scenes alone. Media3 engine only.</p>
+              </div>
+              <select
+                className="settings-select"
+                value={settings.player.nightMode || 'off'}
+                onChange={(event) => updatePlayer({ nightMode: event.target.value as NightModeId })}
+              >
+                <option value="off">Off</option>
+                <option value="light">Light (+6 dB)</option>
+                <option value="medium">Medium (+10 dB)</option>
+                <option value="strong">Strong (+15 dB)</option>
+              </select>
+            </div>
+            <div className="setting-row">
+              <div>
+                <strong>Custom buffer size</strong>
+                <p>Replace the RAM-tier buffer profile for the Media3 engine. Applied on the next playback.</p>
+              </div>
+              <Toggle checked={Boolean(settings.player.bufferTuning)} onChange={(value) => updatePlayer({ bufferTuning: value })} label="Custom buffer size" />
+            </div>
+            {settings.player.bufferTuning && (
+              <>
+                <div className="setting-row"><div><strong>Minimum read-ahead</strong><p>How much is buffered before playback starts.</p></div><select className="settings-select" value={settings.player.bufferMinSec} onChange={(event) => updatePlayer({ bufferMinSec: Number(event.target.value) })}>{[5, 10, 15, 20, 30, 45, 60, 90, 120].map((value) => <option key={value} value={value}>{value} s</option>)}</select></div>
+                <div className="setting-row"><div><strong>Maximum read-ahead</strong><p>Upper limit for buffering ahead of the playhead.</p></div><select className="settings-select" value={settings.player.bufferMaxSec} onChange={(event) => updatePlayer({ bufferMaxSec: Number(event.target.value) })}>{[10, 15, 20, 30, 45, 60, 90, 120, 180, 300].map((value) => <option key={value} value={value}>{value} s</option>)}</select></div>
+                <div className="setting-row"><div><strong>Start buffer</strong><p>Playback begins after this much is ready.</p></div><select className="settings-select" value={settings.player.bufferStartSec} onChange={(event) => updatePlayer({ bufferStartSec: Number(event.target.value) })}>{[1, 2, 3, 5, 8, 10, 15, 20, 30].map((value) => <option key={value} value={value}>{value} s</option>)}</select></div>
+                <div className="setting-row"><div><strong>Rebuffer after a stall</strong><p>How much is buffered before resuming a stalled stream.</p></div><select className="settings-select" value={settings.player.bufferRebufferSec} onChange={(event) => updatePlayer({ bufferRebufferSec: Number(event.target.value) })}>{[1, 2, 3, 5, 8, 10, 15, 20].map((value) => <option key={value} value={value}>{value} s</option>)}</select></div>
+                <div className="setting-row"><div><strong>Back buffer</strong><p>Rewind within this window is instant instead of a new fetch.</p></div><select className="settings-select" value={settings.player.bufferBackSec} onChange={(event) => updatePlayer({ bufferBackSec: Number(event.target.value) })}>{[0, 5, 10, 15, 20, 30, 45, 60].map((value) => <option key={value} value={value}>{value === 0 ? 'Off' : `${value} s`}</option>)}</select></div>
+                <div className="setting-row"><div><strong>Disk cache</strong><p>Largest cache Media3 may use for downloads and seeks.</p></div><select className="settings-select" value={settings.player.bufferCacheMb} onChange={(event) => updatePlayer({ bufferCacheMb: Number(event.target.value) })}>{[0, 64, 128, 256, 512].map((value) => <option key={value} value={value}>{value === 0 ? 'Automatic (RAM tier)' : `${value} MB`}</option>)}</select></div>
+              </>
+            )}
             <div className="setting-row"><div><strong>Controller theme</strong><p>Colors the on-screen controller, menus, and statistics overlay.</p></div></div>
             <div className="player-theme-grid">
               {PLAYER_THEMES.map((theme) => (

@@ -36,6 +36,26 @@ export interface Media3Stats {
   paused: boolean;
 }
 
+export interface Media3ErrorEvent {
+  message: string;
+  code: string;
+  /** HTTP status when the failure was an InvalidResponseCodeException. */
+  httpStatus?: number;
+  /** The player may succeed by reopening the same source at the position. */
+  reopenable?: boolean;
+}
+
+/** Milliseconds for every field; the Kotlin side clamps them again. */
+export interface Media3BufferTuning {
+  enabled: boolean;
+  minBufferMs: number;
+  maxBufferMs: number;
+  bufferForPlaybackMs: number;
+  bufferForPlaybackAfterRebufferMs: number;
+  backBufferMs: number;
+  cacheSizeMb: number;
+}
+
 interface PrahaMedia3Plugin {
   initialize(): Promise<{ initialized: boolean }>;
   destroy(): Promise<void>;
@@ -62,6 +82,10 @@ interface PrahaMedia3Plugin {
   setVolume(options: { volume: number }): Promise<void>;
   setRate(options: { rate: number }): Promise<void>;
   setMute(options: { muted: boolean }): Promise<void>;
+  /** Dialogue boost presets; applies to the next buffer without a reload. */
+  setNightMode(options: { mode: 'off' | 'light' | 'medium' | 'strong' }): Promise<void>;
+  /** Load-control overrides; read once per native session. */
+  setBufferSettings(options: Media3BufferTuning): Promise<void>;
 
   getTracks(): Promise<{ tracks: Media3Track[] }>;
   selectTrack(options: { type: 'audio' | 'sub' | 'video'; id: number }): Promise<void>;
@@ -75,7 +99,7 @@ interface PrahaMedia3Plugin {
   ): Promise<PluginListenerHandle>;
   addListener(eventName: 'playing', listener: (event: { playing: boolean }) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'ended', listener: (event: { ended: boolean }) => void): Promise<PluginListenerHandle>;
-  addListener(eventName: 'error', listener: (event: { message: string; code: string }) => void): Promise<PluginListenerHandle>;
+  addListener(eventName: 'error', listener: (event: Media3ErrorEvent) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'tracksChanged', listener: (event: { tracks: Media3Track[] }) => void): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'videoSize',

@@ -5,6 +5,9 @@ import {
 } from 'lucide-react';
 import { tmdbService } from '../services/tmdbService';
 import { animeService, hasAnikuraId } from '../services/animeService';
+import {
+  MDBLIST_SOURCE_LABELS, fetchMdblistRatings, formatMdbListRating, type MdbListRating,
+} from '../services/mdblist';
 import type { LibraryStatus, MediaItem, TmdbEpisodeInfo, WatchProgress } from '../types';
 import { Artwork, MediaCard } from './MediaCard';
 import AnimeDiscussion from './AnimeDiscussion';
@@ -21,6 +24,7 @@ const STATUS_OPTIONS: Array<{ value: LibraryStatus; label: string }> = [
 const DetailsModal: React.FC<{
   item: MediaItem;
   tmdbEpisodesEnabled?: boolean;
+  mdblistApiKey?: string;
   watchlist: MediaItem[];
   history: WatchProgress[];
   onClose: () => void;
@@ -34,6 +38,7 @@ const DetailsModal: React.FC<{
 }> = ({
   item,
   tmdbEpisodesEnabled = true,
+  mdblistApiKey = '',
   watchlist,
   history,
   onClose,
@@ -52,6 +57,8 @@ const DetailsModal: React.FC<{
   const [episodesLoading, setEpisodesLoading] = useState(false);
   // Per-episode IMDb ratings (Cinemeta fills gaps in TMDB episode ratings).
   const [imdbRatings, setImdbRatings] = useState<Record<number, number>>({});
+  // Multi-source ratings from MDBList (Trakt, RT, Metacritic, Letterboxd, MAL).
+  const [mdblistRatings, setMdblistRatings] = useState<MdbListRating[]>([]);
   // Section manager (port of Nuvio's MetaScreenSettingsRepository): hide
   // sections per user preference, persisted.
   const [hiddenSections, setHiddenSections] = useState<string[]>(() => {
@@ -176,6 +183,22 @@ const DetailsModal: React.FC<{
     return () => { active = false; };
   }, [item.id, item.type, baseItem.tmdbId, baseItem.addonVideos, selectedSeason, animeSlug, tmdbEpisodesEnabled]);
 
+  // MDBList only addresses titles by IMDb id; without a key or an id it stays empty.
+  useEffect(() => {
+    let active = true;
+    setMdblistRatings([]);
+    const imdbId = baseItem.imdbId || item.imdbId;
+    if (!mdblistApiKey.trim() || !imdbId) return () => { active = false; };
+    void fetchMdblistRatings(
+      mdblistApiKey,
+      baseItem.type === 'movie' ? 'movie' : 'show',
+      imdbId,
+    ).then((ratings) => {
+      if (active) setMdblistRatings(ratings);
+    });
+    return () => { active = false; };
+  }, [mdblistApiKey, baseItem.imdbId, baseItem.type, item.imdbId]);
+
   // Cinemeta carries per-episode IMDb ratings — merge any TMDB missed.
   useEffect(() => {
     if (item.type !== 'series' || !item.imdbId || animeSlug) return;
@@ -268,6 +291,16 @@ const DetailsModal: React.FC<{
             <h2>{item.title}</h2>
             <div className="details-meta">
               {item.rating && <span className="hero-rating"><Star size={13} fill="currentColor" />{item.rating.toFixed(1)}</span>}
+              {mdblistRatings.map((rating) => (
+                <span
+                  key={rating.source}
+                  className="details-ext-rating"
+                  title={`${MDBLIST_SOURCE_LABELS[rating.source]} rating${rating.certified ? ' · certified' : ''}`}
+                >
+                  <b>{MDBLIST_SOURCE_LABELS[rating.source]}</b>{formatMdbListRating(rating)}
+                  {rating.certified ? <span aria-hidden="true">✓</span> : null}
+                </span>
+              ))}
               <span>{item.year || '—'}</span>
               {item.runtime && <><i /><span>{item.runtime}</span></>}
               {item.maturity && <span className="maturity-badge">{item.maturity}</span>}

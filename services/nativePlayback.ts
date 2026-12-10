@@ -3,6 +3,12 @@ import { createNativeEngine } from './nativePlayerAdapter';
 import { fallbackNotice, nextEngineInChain } from './playerSelection';
 import type { PlayerEngineId } from '../types';
 import { formatAudioCodec, formatSubtitleCodec, resolveLanguageName } from './subtitleService';
+import { isReopenableFailure, playbackErrorMessage } from '../components/player/recovery';
+import {
+  LIVE_STALL_TICKS,
+  WATCHDOG_TICK_MS,
+  startupAction,
+} from '../components/player/startupWatchdog';
 
 /**
  * Starts playback on a native engine (mpv or Media3) and handles the fallback
@@ -54,10 +60,7 @@ export interface NativePlaybackSession {
   stop(): void;
 }
 
-/** How long a normal stream may take to produce output before we move on. */
-const START_GUARD_MS = 12_000;
-/** Consecutive 2 s ticks without forward progress that count as a deep freeze. */
-const LIVE_STALL_TICKS = 6;
+
 
 /**
  * The session most recently started, if any. libmpv owns one global context and
@@ -99,15 +102,12 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
   let sawOutput = false;
   let lastPosition = startSeconds ?? 0;
   let guardAttempt = 0;
-  let guardDeadline = Date.now() + START_GUARD_MS;
+  const startedAt = Date.now();
   let liveStallTicks = 0;
+  let liveReloaded = false;
+  let reopenedAfterError = false;
   /** The viewer paused (not merely buffering) — a stalled clock is expected. */
   let paused = false;
-
-  const rearm = () => {
-    guardAttempt += 1;
-    guardDeadline = Date.now() + START_GUARD_MS;
-  };
 
   const fail = (message: string) => {
     if (stopped || reported) return;
@@ -124,7 +124,7 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
         paused = state.paused && !state.buffering;
         // A source that has opened and reports a duration has produced output,
         // even while paused — without this an autoplay-off start never cleared
-        // the start guard and was reported as "did not start" 24 s later.
+        // the start guard and was reported as "did not start" at the deadline.
         if (state.duration > 0) sawOutput = true;
         // Live HLS positions are relative to a sliding window and can move
         // backwards when the playlist rolls forward, even while video plays.
@@ -171,12 +171,30 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
         }
         fail(error || `Playback stopped (${reason}).`);
       }),
-      handle.onError((message) => {
+      handle.onError((message, details) => {
         if (stopped) return;
+        const display = details && (details.code || details.httpStatus)
+          ? playbackErrorMessage({ code: details.code, httpStatus: details.httpStatus, message })
+          : message;
         // A transient error that playback recovers from is not a fallback: only
         // fail once nothing has been produced, or the engine has already told
         // us it stopped. The start guard covers the "never produced output" case.
-        if (!sawOutput) fail(message || 'The native player could not open this stream.');
+        if (!sawOutput) {
+          fail(display || 'The native player could not open this stream.');
+          return;
+        }
+        // An IO failure after output means the stream was already playing and
+        // the server dropped it: reopening the same source at the last position
+        // usually succeeds, and is cheaper than falling to another engine.
+        if (!isLive && !reopenedAfterError && isReopenableFailure(details?.code)) {
+          reopenedAfterError = true;
+          const resumeAt = lastPosition > 1 ? lastPosition : startSeconds;
+          void handle.load(targetUrl, { headers, startSeconds: resumeAt, autoplay: true, isLive }).catch(() => {
+            fail(display || 'This source could not be played.');
+          });
+          return;
+        }
+        fail(display || 'This source could not be played.');
       }),
     ];
   };
@@ -184,25 +202,24 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
   const startGuard = window.setInterval(() => {
     if (stopped) return;
     if (!sawOutput) {
-      if (Date.now() < guardDeadline) return;
+      const action = startupAction(Date.now() - startedAt, guardAttempt > 0);
+      if (action === 'wait') return;
+      if (action === 'fail') {
+        window.clearInterval(startGuard);
+        fail('This stream did not start.');
+        return;
+      }
+      // One reload before giving up: the raw URL when a header proxy was in
+      // use, otherwise the same source, because a single failed dial is often
+      // a stale connection rather than a dead link.
+      guardAttempt += 1;
       if (!retriedDirect && fallbackUrl && fallbackUrl !== targetUrl && !fallbackUrl.startsWith('magnet:')) {
         retriedDirect = true;
         targetUrl = fallbackUrl;
-        rearm();
-        void handle.load(targetUrl, { headers, startSeconds, autoplay, isLive }).catch(() => {
-          fail('This stream could not be opened.');
-        });
-        return;
       }
-      if (guardAttempt === 0) {
-        rearm();
-        void handle.load(targetUrl, { headers, startSeconds, autoplay, isLive }).catch(() => {
-          fail('This stream could not be opened.');
-        });
-        return;
-      }
-      window.clearInterval(startGuard);
-      fail('This stream did not start.');
+      void handle.load(targetUrl, { headers, startSeconds, autoplay, isLive }).catch(() => {
+        fail('This stream could not be opened.');
+      });
       return;
     }
     // Output has been produced: only live streams get the freeze watchdog.
@@ -215,8 +232,8 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
     if (liveStallTicks < LIVE_STALL_TICKS) return;
     liveStallTicks = 0;
     // Reconnect at the current live edge before handing off to the next engine.
-    if (guardAttempt === 0) {
-      rearm();
+    if (!liveReloaded) {
+      liveReloaded = true;
       void handle.load(targetUrl, { headers, autoplay, isLive }).catch(() => {
         fail('This live stream froze.');
       });
@@ -224,7 +241,7 @@ export function startNativePlayback(options: NativePlaybackOptions): NativePlayb
     }
     window.clearInterval(startGuard);
     fail('This live stream froze.');
-  }, 2000);
+  }, WATCHDOG_TICK_MS);
   guard = startGuard;
 
   void (async () => {

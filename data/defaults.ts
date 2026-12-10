@@ -1,5 +1,6 @@
 import type { AppSettings, DiscoverFilters, HomeCatalog, ImdxSettings, InstalledAddon, PlayerSettings, UserProfile } from '../types';
 import { normalizePlayerEngine } from '../services/playerSelection';
+import { normalizeNightMode } from '../services/playbackTuning';
 
 /** Empty starting point for the TMDB-driven home screen. */
 export const EMPTY_HOME_CATALOG: HomeCatalog = { hero: [], trending: [], movies: [], series: [], topRated: [] };
@@ -73,6 +74,14 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   autoNextEpisode: true,
   landscapeLock: true,
   skipIntro: true,
+  nightMode: 'off',
+  bufferTuning: false,
+  bufferMinSec: 15,
+  bufferMaxSec: 45,
+  bufferStartSec: 5,
+  bufferRebufferSec: 3,
+  bufferBackSec: 10,
+  bufferCacheMb: 0,
 };
 
 export const DEFAULT_SUBTITLE_SETTINGS: Pick<
@@ -114,6 +123,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     simklClientId: '',
     simklToken: '',
   },
+  mdblist: {
+    apiKey: '',
+  },
   dpadNavigation: false,
   askProfileOnStartup: true,
   preferNativeProxy: true,
@@ -140,6 +152,9 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
       ...DEFAULT_SETTINGS.sync,
       ...(base.sync || {}),
     },
+    mdblist: {
+      apiKey: typeof (base.mdblist || {}).apiKey === 'string' ? (base.mdblist || {}).apiKey as string : '',
+    },
     imdx: {
       ...DEFAULT_IMDX_SETTINGS,
       ...(base.imdx || {}),
@@ -155,6 +170,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
       // Coerced, not just merged: an unknown value from an old or hand-edited
       // settings file must mean "mpv", and an explicit media3/web must survive.
       playerEngine: normalizePlayerEngine((base.player || {}).playerEngine),
+      nightMode: normalizeNightMode((base.player || {}).nightMode),
+      bufferTuning: (base.player || {}).bufferTuning === true,
     },
     dnsProvider: base.dnsProvider && ['system', 'cloudflare', 'google', 'adguard', 'quad9'].includes(base.dnsProvider) ? base.dnsProvider : DEFAULT_SETTINGS.dnsProvider,
     dnsFallback: typeof base.dnsFallback === 'boolean' ? base.dnsFallback : DEFAULT_SETTINGS.dnsFallback,

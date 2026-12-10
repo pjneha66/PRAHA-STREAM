@@ -83,6 +83,11 @@ class PrahaMedia3Plugin : Plugin() {
     private var cronetEngine: CronetEngine? = null
     private var mediaCache: SimpleCache? = null
 
+    // Settings are pushed from JS before playback starts. The fields are read
+    // once per buildPlayer/cache creation, i.e. once per native session.
+    @Volatile private var nightMode = NightMode.OFF
+    @Volatile private var bufferSettings = PlaybackBufferSettings()
+
     /** Cronet does its own threading; one small executor keeps callbacks off the UI thread. */
     private val cronetExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "praha-cronet").apply { isDaemon = true }
@@ -124,62 +129,61 @@ class PrahaMedia3Plugin : Plugin() {
     }
 
     private fun buildPlayer(context: Context): ExoPlayer {
-        // Cronet is what lets Media3 send the per-stream headers the scrapers
-        // need (Referer, Origin, Cookie). The platform HttpURLConnection path
-        // works too but silently drops some of them on redirect, which is the
-        // exact failure mode that makes a working scraper look dead.
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-            .setUserAgent(DEFAULT_UA)
+        val profile = effectiveProfile(context)
 
         val cronet = try {
             CronetEngine.Builder(context)
                 .enableQuic(true)
                 .enableHttp2(true)
                 .build()
-                .also { cronetEngine = it }
         } catch (e: Throwable) {
             // Embedded Cronet can fail to load on a stripped ROM. Falling back to
             // the platform HTTP stack is much better than refusing to play.
             null
         }
+        cronetEngine = cronet
 
-        val cronetFactory = cronet?.let {
-            CronetDataSource.Factory(it, cronetExecutor)
-                .setConnectionTimeoutMs(15_000)
-                .setReadTimeoutMs(20_000)
-        }
+        // Cronet is what lets Media3 send the per-stream headers the scrapers
+        // need (Referer, Origin, Cookie). The platform HttpURLConnection path
+        // works too but silently drops some of them on redirect, which is the
+        // exact failure mode that makes a working scraper look dead.
+        val network = UserAgentFallbackDataSource.Factory(
+            networkFactory(DEFAULT_UA, emptyMap()),
+            networkFactory(UserAgentFallback.FALLBACK_USER_AGENT, emptyMap()),
+        )
 
-        val baseFactory = DefaultDataSource.Factory(
-            context,
-            (cronetFactory ?: httpFactory) as androidx.media3.datasource.DataSource.Factory,
+        val baseFactory = HlsParameterSetInitDataSource.Factory(
+            DefaultDataSource.Factory(context, network),
         )
 
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(VoiceCutProcessor()))
+                    .setAudioProcessors(
+                        arrayOf(
+                            VoiceCutProcessor(),
+                            NightModeAudioProcessor { nightMode },
+                        ),
+                    )
                     .build()
         }
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
         // Torrent streaming is read-ahead heavy: the next chunk can take a
-        // second to arrive, so a short buffer starves and stalls. These are the
-        // same numbers VyseTV settled on for the same reason.
+        // second to arrive, so a short buffer starves and stalls. The caps come
+        // from the device's RAM tier: the flagship numbers crash a 2 GB phone.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20_000,   // minimum read-ahead
-                120_000,  // maximum read-ahead
-                750,      // initial playback and user-initiated seeks
-                2_500,    // recovery from a rebuffer
+                profile.minBufferMs,
+                profile.maxBufferMs,
+                profile.bufferForPlaybackMs,
+                profile.bufferForPlaybackAfterRebufferMs,
             )
-            // Upstream keeps 30 s behind the playhead: seeking back within that
-            // window is served from memory instead of a fresh network request.
-            .setBackBuffer(30_000, true)
+            // Upstream keeps a back buffer behind the playhead: seeking back
+            // within that window is served from memory instead of the network.
+            .setBackBuffer(profile.backBufferMs, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -218,12 +222,12 @@ class PrahaMedia3Plugin : Plugin() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                notifyListeners(
-                    "error",
-                    JSObject()
-                        .put("message", error.message ?: "Playback failed")
-                        .put("code", error.errorCodeName),
-                )
+                val payload = JSObject()
+                    .put("message", error.message ?: "Playback failed")
+                    .put("code", error.errorCodeName)
+                    .put("reopenable", PlaybackErrors.isReopenable(error))
+                PlaybackErrors.httpStatus(error)?.let { payload.put("httpStatus", it) }
+                notifyListeners("error", payload)
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -252,6 +256,29 @@ class PrahaMedia3Plugin : Plugin() {
         })
 
         return exo
+    }
+
+    /**
+     * One network stack per request set. The headers are applied to Cronet as
+     * well as the platform stack: they used to be set only on the fallback,
+     * which is never used while Cronet loads, so Referer/Origin were silently
+     * dropped on every stream.
+     */
+    private fun networkFactory(userAgent: String, headers: Map<String, String>): DataSource.Factory {
+        val cronet = cronetEngine?.let { engine ->
+            val properties = HashMap(headers).apply { put("User-Agent", userAgent) }
+            CronetDataSource.Factory(engine, cronetExecutor)
+                .setConnectionTimeoutMs(15_000)
+                .setReadTimeoutMs(20_000)
+                .setDefaultRequestProperties(properties)
+        }
+        if (cronet != null) return cronet
+        return DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setUserAgent(userAgent)
+            .apply { if (headers.isNotEmpty()) setDefaultRequestProperties(headers) }
     }
 
     private fun releasePlayer() {
@@ -427,35 +454,31 @@ class PrahaMedia3Plugin : Plugin() {
 
                 // Media3 reads headers off the MediaItem, not the player, so the
                 // data source factory has to be rebuilt per item to keep them.
-                val httpFactory = DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(15_000)
-                    .setReadTimeoutMs(20_000)
-                    .setUserAgent(DEFAULT_UA)
-
+                // A User-Agent header from the caller is dropped: the factories
+                // set it themselves, and a per-stream UA must not defeat the
+                // 403/428 fallback.
+                val headerMap = HashMap<String, String>()
                 headers?.let { obj ->
-                    val map = HashMap<String, String>()
                     obj.keys().forEach { key ->
-                        map[key] = obj.optString(key, "")
-                    }
-                    if (map.isNotEmpty()) {
-                        httpFactory.setDefaultRequestProperties(map)
+                        if (!key.equals("User-Agent", ignoreCase = true)) {
+                            headerMap[key] = obj.optString(key, "")
+                        }
                     }
                 }
 
-                val cronetFactory = cronetEngine?.let {
-                    CronetDataSource.Factory(it, cronetExecutor)
-                        .setConnectionTimeoutMs(15_000)
-                        .setReadTimeoutMs(20_000)
-                }
-                val chosen: DataSource.Factory = (cronetFactory ?: httpFactory)
-                val upstream = DefaultDataSource.Factory(context, chosen)
+                val network = UserAgentFallbackDataSource.Factory(
+                    networkFactory(DEFAULT_UA, headerMap),
+                    networkFactory(UserAgentFallback.FALLBACK_USER_AGENT, headerMap),
+                )
+                val hlsAware = HlsParameterSetInitDataSource.Factory(
+                    DefaultDataSource.Factory(context, network),
+                )
                 // Upstream's online player reads through a disk cache (SimpleCache
                 // + CacheDataSource). Re-opening, seeking within watched material
                 // and short reconnect gaps then come off disk instead of the CDN.
                 // Live is excluded: its window slides, so writing it churns the
                 // cache without ever being read back.
-                val dataSource = if (isLive) upstream else cachedDataSource(upstream)
+                val dataSource = if (isLive) hlsAware else cachedDataSource(hlsAware)
 
                 val builder = MediaItem.Builder().setUri(url)
                 resolveMimeType(mimeType, url)?.let { builder.setMimeType(it) }
@@ -497,7 +520,7 @@ class PrahaMedia3Plugin : Plugin() {
         val cache = mediaCache ?: runCatching {
             SimpleCache(
                 File(context.cacheDir, "media3-cache"),
-                LeastRecentlyUsedCacheEvictor(CACHE_MAX_BYTES),
+                LeastRecentlyUsedCacheEvictor(effectiveProfile(context).cacheBytes),
                 StandaloneDatabaseProvider(context),
             )
         }.onFailure { android.util.Log.w("media3", "Media cache unavailable: $it") }.getOrNull()
@@ -620,6 +643,33 @@ class PrahaMedia3Plugin : Plugin() {
             call.resolve()
         }
     }
+
+    @PluginMethod
+    fun setNightMode(call: PluginCall) {
+        nightMode = NightMode.fromSettingValue(call.getString("mode"))
+        call.resolve()
+    }
+
+    /**
+     * Values are clamped here as well as in JS: the bridge is also reachable
+     * from a stale page, and a load control with min > max throws.
+     */
+    @PluginMethod
+    fun setBufferSettings(call: PluginCall) {
+        bufferSettings = PlaybackBufferSettings(
+            enabled = call.getBoolean("enabled") == true,
+            minBufferMs = call.getInt("minBufferMs") ?: 15_000,
+            maxBufferMs = call.getInt("maxBufferMs") ?: 45_000,
+            bufferForPlaybackMs = call.getInt("bufferForPlaybackMs") ?: 5_000,
+            bufferForPlaybackAfterRebufferMs = call.getInt("bufferForPlaybackAfterRebufferMs") ?: 3_000,
+            backBufferMs = call.getInt("backBufferMs") ?: 10_000,
+            cacheSizeMb = call.getInt("cacheSizeMb") ?: 0,
+        )
+        call.resolve()
+    }
+
+    private fun effectiveProfile(context: Context): BufferProfile =
+        bufferSettings.resolve(PlaybackBufferTuning.profileFor(context))
 
     // ── Tracks ─────────────────────────────────────────────────────────────
 
@@ -846,9 +896,6 @@ class PrahaMedia3Plugin : Plugin() {
         const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
-
-        /** Video segments kept on disk, least recently used first out. */
-        const val CACHE_MAX_BYTES = 512L * 1024 * 1024
 
         /** Upstream's SeekParameters tolerance (300 ms) for on-demand playback. */
         const val VOD_SEEK_TOLERANCE_US = 300_000L

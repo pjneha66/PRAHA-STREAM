@@ -1,6 +1,7 @@
 import {
   PrahaMedia3,
   media3Available,
+  type Media3ErrorEvent,
   type Media3Rect,
   type Media3Stats,
   type Media3Track,
@@ -39,7 +40,7 @@ export const EMPTY_MEDIA3_STATE: Media3State = {
 
 type StateListener = (state: Media3State) => void;
 type TrackListener = (tracks: Media3Track[]) => void;
-type ErrorListener = (message: string) => void;
+type ErrorListener = (event: Media3ErrorEvent) => void;
 
 /**
  * Mirrors native Media3 events into a React-friendly snapshot.
@@ -112,7 +113,7 @@ class Media3Engine {
         this.endListeners.forEach((listener) => listener());
       }),
       await PrahaMedia3.addListener('error', (event) => {
-        this.errorListeners.forEach((listener) => listener(event.message));
+        this.errorListeners.forEach((listener) => listener(event));
       }),
       await PrahaMedia3.addListener('tracksChanged', (event) => {
         this.trackListeners.forEach((listener) => listener(event.tracks || []));

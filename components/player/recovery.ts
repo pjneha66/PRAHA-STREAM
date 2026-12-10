@@ -55,6 +55,82 @@ export function mediaErrorMessage(code?: number, url?: string, format?: string):
   return hint ? `${base} ${hint}` : base;
 }
 
+// ── Native (Media3) failure descriptions ─────────────────────────────────
+// Ported from NuvioMobile's PlaybackErrorMessages.kt: an HTTP status is turned
+// into the reason a viewer understands, because "HTTP 403" alone says nothing
+// about what to do next.
+
+/** A plain-language reason for an HTTP status, or '' when there is none. */
+export function httpStatusExplanation(status?: number): string {
+  if (!status) return '';
+  if (status === 401 || status === 410) return 'The link expired. Pick another source.';
+  if (status === 404) return 'The source removed this file. Pick another source.';
+  if (status === 429) return 'The source is rate-limiting requests. Wait a moment or pick another source.';
+  if (status >= 500) return 'The source is temporarily unavailable. Try again or pick another source.';
+  if (status >= 400) return 'The source refused the request. Pick another source or open it in an external player.';
+  return '';
+}
+
+/**
+ * Media3 error codes where reopening the same source at the current position
+ * may succeed: the connection closed under a stream that was already playing,
+ * or the server no longer serves the byte range it was reading.
+ */
+const REOPENABLE_CODES = new Set([
+  'ERROR_CODE_IO_UNSPECIFIED',
+  'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED',
+  'ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT',
+  'ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE',
+]);
+
+export function isReopenableFailure(code?: string): boolean {
+  return Boolean(code && REOPENABLE_CODES.has(code));
+}
+
+const CONTAINER_PARSE_CODES = new Set([
+  'ERROR_CODE_PARSING_CONTAINER_MALFORMED',
+  'ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED',
+  'ERROR_CODE_PARSING_MANIFEST_MALFORMED',
+  'ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED',
+]);
+
+const DECODER_CODES = new Set([
+  'ERROR_CODE_DECODER_INIT_FAILED',
+  'ERROR_CODE_DECODER_QUERY_FAILED',
+  'ERROR_CODE_DECODING_FAILED',
+]);
+
+export interface PlaybackFailureDetails {
+  /** Media3's `errorCodeName`, e.g. `ERROR_CODE_IO_BAD_HTTP_STATUS`. */
+  code?: string;
+  /** HTTP status from an InvalidResponseCodeException, when the request was answered. */
+  httpStatus?: number;
+  /** The engine's own message, used when no specific mapping applies. */
+  message?: string;
+  url?: string;
+  format?: string;
+}
+
+/** The text shown when a native engine fails. */
+export function playbackErrorMessage(details: PlaybackFailureDetails): string {
+  const { code, httpStatus, message, url, format } = details;
+  const hint = url || format ? formatSupportHint(url || '', format) : '';
+  const withHint = (base: string) => (hint ? `${base} ${hint}` : base);
+
+  if (httpStatus) {
+    const explanation = httpStatusExplanation(httpStatus);
+    const head = `HTTP ${httpStatus}${code ? ` [${code}]` : ''}.`;
+    return explanation ? `${head} ${explanation}` : head;
+  }
+  if (code && CONTAINER_PARSE_CODES.has(code)) {
+    return withHint('The source returned something that is not playable video. Pick another source.');
+  }
+  if (code && DECODER_CODES.has(code)) {
+    return withHint('This device could not start decoding the stream. Pick another source or an external player.');
+  }
+  return withHint(message?.trim() || 'This source could not be played. Pick another source.');
+}
+
 // ── Buffering / reconnecting UX helpers ─────────────────────────────────
 export type RecoveryState = 'idle' | 'loading' | 'reconnecting' | 'failed';
 

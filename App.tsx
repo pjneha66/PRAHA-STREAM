@@ -50,6 +50,7 @@ import type { HomeRowSettings } from './services/homeCache';
 import { configureAppDns, exitAndroidApp, exportBackupFile, getNativeAppVersion, isAndroidApp, nativeVlcStop, prahaRpc } from './services/androidBridge';
 import { createBackupBundle, scrobbleWatchProgress, validateAndParseBackup } from './services/backupSyncService';
 import { checkForUpdates, type UpdateInfo } from './services/autoUpdateService';
+import { mdblistConfigured, syncMdblistWatchlist } from './services/mdblist';
 import { OctaveMusicService, type MusicTrack } from './services/musicService';
 import { noteSearchTerm } from './services/searchHistory';
 import { hashPin, verifyPin, isPbkdf2Hash } from './services/profilePin';
@@ -57,6 +58,7 @@ import { ARCHIVE_COLLECTIONS, BooksService, type BookItem } from './services/arc
 import { buildIptvPlayback, IptvZapStore, type IptvPlayback } from './services/iptvService';
 import { loadTitle, onDetailsRequested } from './services/cloudstreamService';
 import { sourceKey } from './services/sourcePreferences';
+import { applyPlaybackTuning } from './services/playbackTuning';
 import {
   APP_VERSION,
   AppSettings, AppView, CloudStreamSearchItem, DiscoverFilters, HomeCatalog, InstalledAddon,
@@ -330,6 +332,12 @@ const App: React.FC = () => {
   useEffect(() => {
     void configureAppDns(settings.dnsProvider || 'system', settings.dnsFallback !== false);
   }, [settings.dnsProvider, settings.dnsFallback]);
+
+  // Media3 reads night mode and buffer overrides when it builds a session, so
+  // every settings change is pushed down before the next playback starts.
+  useEffect(() => {
+    void applyPlaybackTuning(settings.player);
+  }, [settings.player]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.accent || 'gold');
@@ -913,6 +921,9 @@ const App: React.FC = () => {
         ? current.filter((entry) => entry.id !== item.id)
         : [{ ...item, libraryStatus: item.libraryStatus || defaultStatus }, ...current],
     );
+    if (mdblistConfigured(settings)) {
+      void syncMdblistWatchlist(settings.mdblist.apiKey, item, !exists);
+    }
     notify(exists ? `${item.title} removed from your library.` : `${item.title} saved to your library.`, 'success');
   };
 
@@ -924,6 +935,10 @@ const App: React.FC = () => {
       }
       return [{ ...item, libraryStatus: status }, ...current];
     });
+    const exists = watchlist.some((entry) => entry.id === item.id);
+    if (!exists && mdblistConfigured(settings)) {
+      void syncMdblistWatchlist(settings.mdblist.apiKey, item, true);
+    }
     notify(`${item.title} moved to ${status}.`, 'success');
   };
 
@@ -1775,6 +1790,7 @@ const App: React.FC = () => {
         <DetailsModal
           item={selected}
           tmdbEpisodesEnabled={settings.tmdbEnrichment.enabled && settings.tmdbEnrichment.episodes}
+          mdblistApiKey={settings.mdblist.apiKey}
           watchlist={watchlist}
           history={history}
           onClose={() => setSelected(null)}

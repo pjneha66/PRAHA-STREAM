@@ -1,6 +1,7 @@
 import type { StreamSubtitle } from '../types';
-import { nativeFetchText } from './androidBridge';
+import { nativeFetchBytes } from './androidBridge';
 import { evictOldest } from './cacheCaps';
+import { decodeSubtitleBytes, isolateRtlText } from './subtitleCharset';
 
 function parseTimestampToMs(raw: string): number | null {
   const cleaned = raw.trim().replace(',', '.');
@@ -43,7 +44,7 @@ export function convertToWebVtt(rawContent: string, offsetSeconds = 0): string {
       const text = parts.slice(9).join(',').replace(/\{[^}]*\}/g, '').replace(/\\N/gi, '\n').trim();
       if (!text) return;
       cues.push(`${formatVttTimestamp(startMs + offsetMs)} --> ${formatVttTimestamp(endMs + offsetMs)}`);
-      cues.push(text);
+      cues.push(isolateRtlText(text));
       cues.push('');
     });
     return cues.join('\n');
@@ -72,7 +73,10 @@ export function convertToWebVtt(rawContent: string, offsetSeconds = 0): string {
         continue;
       }
     }
-    output.push(line);
+    // Cue text only: the header, timing lines, blank separators and SRT
+    // indices must stay byte-identical for the track parser.
+    const structural = line === '' || /^WEBVTT\b/i.test(line) || /^\d+$/.test(line.trim());
+    output.push(structural ? line : isolateRtlText(line));
   }
 
   return output.join('\n');
@@ -88,6 +92,21 @@ function rememberRawSubtitle(url: string, raw: string): void {
 }
 
 /**
+ * Subtitle bytes are decoded here rather than through `Response.text()`, which
+ * always assumes UTF-8 and turns a windows-1251 file into replacement squares.
+ */
+async function fetchSubtitleText(
+  url: string,
+  headers: Record<string, string> | undefined,
+  timeoutMs: number,
+  language?: string | null,
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const res = await nativeFetchBytes(url, { headers, timeoutMs });
+  if (!res.ok || !res.bytes) return { ok: false, status: res.status, text: '' };
+  return { ok: true, status: res.status, text: decodeSubtitleBytes(res.bytes, language) };
+}
+
+/**
  * Prepares a subtitle track so `<video><track>` can always render it:
  * converts `.srt` / `.ass` into `WEBVTT`, bypasses CORS on Android, and
  * applies `offsetSeconds` cue shifting when non-zero.
@@ -100,9 +119,9 @@ export async function prepareSubtitleUrl(subtitle: StreamSubtitle, offsetSeconds
     try {
       let raw = rawSubtitleCache.get(subtitle.url);
       if (!raw) {
-        const res = await nativeFetchText(subtitle.url, { headers: subtitle.headers, timeoutMs: 10000 });
-        if (res.ok && res.data) {
-          raw = res.data;
+        const res = await fetchSubtitleText(subtitle.url, subtitle.headers, 10000, subtitle.language);
+        if (res.ok && res.text) {
+          raw = res.text;
           rememberRawSubtitle(subtitle.url, raw);
         }
       }
@@ -120,11 +139,11 @@ export async function prepareSubtitleUrl(subtitle: StreamSubtitle, offsetSeconds
   if (!raw) {
     if (subtitle.url.startsWith('blob:')) {
       const resp = await fetch(subtitle.url);
-      raw = await resp.text();
+      raw = decodeSubtitleBytes(new Uint8Array(await resp.arrayBuffer()), subtitle.language);
     } else {
-      const resp = await nativeFetchText(subtitle.url, { headers: subtitle.headers, timeoutMs: 12000 });
+      const resp = await fetchSubtitleText(subtitle.url, subtitle.headers, 12000, subtitle.language);
       if (!resp.ok) throw new Error(`Subtitle HTTP ${resp.status}`);
-      raw = resp.data;
+      raw = resp.text;
     }
     rememberRawSubtitle(subtitle.url, raw);
   }
@@ -230,7 +249,7 @@ export function formatSubtitleCodec(codec?: string | null): string {
 }
 
 export async function parseLocalSubtitleFile(file: File): Promise<StreamSubtitle> {
-  const content = await file.text();
+  const content = decodeSubtitleBytes(new Uint8Array(await file.arrayBuffer()));
   const vtt = convertToWebVtt(content, 0);
   const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
   rememberRawSubtitle(blobUrl, content);
