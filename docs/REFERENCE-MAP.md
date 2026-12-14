@@ -150,6 +150,8 @@ names the behaviour worth copying.
 | Android Auto, MeeTube TV | **no** — separate targets | — | meetube |
 | Manga: MangaDex, Comick, Kotatsu, webtoons, Pepper&Carrot | yes | `services/mangaDexService.ts`, `services/comickService.ts` | VyseTV, PlayTorrio |
 | Books + audiobooks + archive scans | yes | `services/novelService.ts`, `services/audiobookService.ts`, `services/archiveService.ts` | VyseTV |
+| Books: Anna’s Archive, WeLib (its mirror), Z-Library | yes — search; a listing opens in the browser | `services/comicBookSites.ts`, `components/BooksView.tsx` | — |
+| Books: Z-Library / WeLib downloads in the app | **no** — both answer a browser check, and Z-Library wants a signed-in session | — | — |
 | Downloads: direct, HLS with tracks, torrent | yes | `services/videoDownloads.ts`, `android/…/VideoDownloads.java` | VyseTV |
 | Gopeed's engine: ranges over connections, resume, a queue, retries | yes | `services/downloadEngine.ts` | Gopeed (`pkg/download`) |
 | Gopeed's speed, time left and byte formatting | yes | `services/downloadEngine.ts`, `VideoDownloadsView.tsx` | Gopeed |

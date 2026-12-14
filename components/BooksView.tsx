@@ -15,16 +15,19 @@ import SkeletonGrid from './SkeletonGrid';
 import ContinueShelf from './ContinueShelf';
 import { BookracyService } from '../services/bookracyService';
 import { readContinue, readScanPage, recordContinue, removeContinue, type ContinueEntry } from '../services/continueStore';
-import { comicBookSiteUrl, loadComicBookSite, loadPublicationFiles } from '../services/comicBookSites';
+import {
+  comicBookSiteUrl, listingOpensInBrowser, loadComicBookSite, loadPublicationFiles, openComicBookSite,
+} from '../services/comicBookSites';
 import { ReadingVerificationRequired } from '../services/readingRelay';
 import { Artwork } from './MediaCard';
 import './books-view.css';
 
-type PublicationSite = 'annasarchive' | 'oceanofpdf';
+type PublicationSite = 'annasarchive' | 'oceanofpdf' | 'zlib' | 'welib';
 type Catalog = 'openlibrary' | 'archive' | 'bookracy' | PublicationSite;
-const isPublicationSite = (source: string): source is PublicationSite => source === 'annasarchive' || source === 'oceanofpdf';
+const isPublicationSite = (source: string): source is PublicationSite =>
+  source === 'annasarchive' || source === 'oceanofpdf' || source === 'zlib' || source === 'welib';
 type SourceMode = Catalog | 'all';
-const CATALOGS: Catalog[] = ['archive', 'openlibrary', 'bookracy', 'annasarchive', 'oceanofpdf'];
+const CATALOGS: Catalog[] = ['archive', 'openlibrary', 'bookracy', 'annasarchive', 'welib', 'zlib', 'oceanofpdf'];
 const SITE_URLS: Partial<Record<Catalog, string>> = { archive: 'https://archive.org', openlibrary: 'https://openlibrary.org', bookracy: 'https://bookracy.com' };
 
 function mergeBooks(current: BookItem[], incoming: BookItem[]): BookItem[] {
@@ -52,6 +55,8 @@ const SOURCE_LABEL: Record<SourceMode, string> = {
   openlibrary: 'Open Library',
   bookracy: 'Bookracy',
   annasarchive: 'Anna’s Archive',
+  welib: 'WeLib',
+  zlib: 'Z-Library',
   oceanofpdf: 'OceanofPDF',
 };
 
@@ -228,6 +233,14 @@ const BooksView: React.FC<ReadingLibraryProps & { compact?: boolean; prefillQuer
     setFiles(null);
     setFilesError('');
     setFilesLoading(Boolean((item.identifier && !item.restricted) || item.sourceUrl));
+    if (isPublicationSite(item.source) && item.sourceUrl && listingOpensInBrowser(item.source)) {
+      // The listing is opened where the browser can pass the site's own check;
+      // Z-Library hands files only to a signed-in session.
+      rememberBook(item);
+      void openComicBookSite(item.sourceUrl);
+      setFilesLoading(false);
+      return;
+    }
     if (isPublicationSite(item.source) && item.sourceUrl) {
       try {
         const list = await loadPublicationFiles(item.source, item.sourceUrl);

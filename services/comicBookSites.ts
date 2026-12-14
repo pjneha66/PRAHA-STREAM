@@ -7,6 +7,10 @@ import type { SankaTitle, SankaTitlesPage } from './sankaService';
 
 export const COMIC_BOOK_SITES = {
   annasarchive: { label: 'Anna’s Archive', origin: 'https://annas-archive.gl' },
+  // WeLib is Anna's Archive's own mirror: the same `/md5/` listings, its own host.
+  welib: { label: 'WeLib', origin: 'https://welib.gl' },
+  // Z-Library's public host; `/book/<id>/<slug>` is one title.
+  zlib: { label: 'Z-Library', origin: 'https://z-lib.gd' },
   oceanofpdf: { label: 'OceanofPDF', origin: 'https://theoceanofpdf.com' },
   comicsall: { label: 'Comics-All', origin: 'https://comics-all.com' },
   getcomics: { label: 'GetComics', origin: 'https://getcomics.org' },
@@ -20,6 +24,10 @@ export function isComicDownloadSite(source: ComicBookSite): boolean {
 
 const CATALOG_MARKUP = {
   annasarchive: { link: 'a[href^="/md5/"]', card: '', image: '', next: '' },
+  welib: { link: 'a[href^="/md5/"]', card: '', image: '', next: '' },
+  // Z-Library's results are its own markup, which a browser check hides from
+  // an HTTP fetch: the link shape is what is known, not the classes.
+  zlib: { link: 'a[href*="/book/"]', card: '', image: '', next: '' },
   oceanofpdf: { link: '.wp-block-post-title a[href]', card: '.wp-block-post', image: '.wp-block-post-featured-image img', next: '.wp-block-query-pagination-next' },
   comicsall: { link: '.preview-title[href]', card: '.preview-in', image: 'img', next: '.pagi-nav' },
   getcomics: { link: 'article.post:not(.category-news, .category-sponsored) .post-title a[href]', card: 'article.post', image: '.post-header-image img', next: '.page-contents .page-numbers' },
@@ -29,9 +37,24 @@ export function isComicBookSite(source: string): source is ComicBookSite {
   return Object.hasOwn(COMIC_BOOK_SITES, source);
 }
 
+/**
+ * A site whose listing opens in the browser rather than in the app.
+ *
+ * Z-Library answers a JavaScript check and hands files only to a signed-in
+ * session, and WeLib's `/verify_captcha` stands in front of its pages too, so
+ * a listing is opened where the browser can pass the check — never pretended
+ * to be read here.
+ */
+export function listingOpensInBrowser(source: ComicBookSite): boolean {
+  return source === 'zlib' || source === 'welib';
+}
+
 export function comicBookSiteUrl(source: ComicBookSite, query: string, language: ComicLanguageFilter = 'all', page = 1, books = false): string {
   const url = new URL('/', COMIC_BOOK_SITES[source].origin);
-  if (source === 'annasarchive') {
+  if (source === 'zlib') {
+    url.pathname = `/s/${encodeURIComponent(query)}`;
+    if (page > 1) url.searchParams.set('page', String(page));
+  } else if (source === 'annasarchive' || source === 'welib') {
     url.pathname = '/search';
     if (books) {
       url.searchParams.append('content', 'book_fiction');
@@ -74,11 +97,16 @@ export async function loadComicBookSite(source: ComicBookSite, query: string, la
   const terms = normalize(query).split(' ').filter(Boolean);
   $(markup.link).each((_, link) => {
     const href = $(link).attr('href');
-    const title = $(link).text().trim().replace(/^Download\s+/i, '');
+    const title = $(link).text().trim().replace(/^Download\s+/i, '').replace(/\s*\((?:pdf|epub|mobi|azw3|fb2|djvu|txt)\)\s*$/i, '');
     if (!href || !title) return;
     let detail: URL;
     try { detail = new URL(href, origin); } catch { return; }
     if (detail.origin !== origin || detail.username || detail.password || items.has(detail.pathname)) return;
+    // Z-Library's anchors carry its navigation as well as its books: only a
+    // `/book/<id>/<slug>` is a title.
+    // A title is `/book/<id>/<slug>`: its reviews and its other tabs hang
+    // under that path, and they are not a second book.
+    if (source === 'zlib' && !/^\/book\/\d+\/[^/]+\/?$/.test(detail.pathname)) return;
     const card = markup.card ? $(link).closest(markup.card) : null;
     const image = card?.find(markup.image).first();
     const imageSrc = image?.attr('data-lazy-src') || image?.attr('data-src') || image?.attr('src');
@@ -102,7 +130,9 @@ export async function loadComicBookSite(source: ComicBookSite, query: string, la
   });
   return {
     page, items: [...items.values()],
-    hasMore: source === 'oceanofpdf' ? $(markup.next).length > 0
+    // Z-Library pages with `?page=`, while its own link is the one to match.
+    hasMore: source === 'zlib' ? Boolean(query) && items.size > 0
+      : source === 'oceanofpdf' ? $(markup.next).length > 0
       : Boolean(markup.next) && $(markup.next).find('a').toArray().some((link) => {
         const target = $(link).attr('href');
         return target === comicBookSiteUrl(source, query, language, page + 1)

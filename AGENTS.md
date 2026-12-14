@@ -52,6 +52,14 @@ committed), binaries and media are excluded, so the map stays source-level.
   queue's next task while fewer than the limit run, the retry waits, and the
   speed and time left from the bytes the panel has seen. The downloading stays
   native; `tests/download-engine.test.ts` holds the decisions.
+- `services/comicBookSites.ts` — the Books tab's publication sites: Anna's
+  Archive (`/md5/` listings), WeLib (its mirror, the same markup, its own host)
+  and Z-Library (`/book/<id>/<slug>`, its reviews under it and not a book of
+  their own). Z-Library and WeLib answer a browser check — `z-lib.gd` says
+  "Checking your browser", `welib.gl` redirects to `/verify_captcha` (both
+  verified live) — so `listingOpensInBrowser` sends their listings to the
+  browser and `fetchReadingPage` names the check rather than failing silently.
+  `tests/book-sources.test.ts` holds this.
 - `services/shortsService.ts` + `components/ShortsView.tsx` — the Shorts tab,
   built from the addons already installed. It follows VyseTV's contract: a
   catalog of type `shorts` is one, a plugin whose own `types` name `shorts` does
@@ -152,6 +160,10 @@ committed), binaries and media are excluded, so the map stays source-level.
   group's keywords rather than adding a second chip, and the same stream is
   listed once however many lists it is in (favourites first;
   `tests/live-smart-channels.test.ts` holds this).
+- **A listing behind a browser check opens in the browser.** Z-Library and
+  WeLib cannot be read by an HTTP fetch, so the view says so and hands the
+  listing over rather than showing an empty file list
+  (`tests/book-sources.test.ts` holds this).
 - **A heat map is data, never a guess.** The brightest window is "Most
   replayed"; a flat map (under 0.05) has none, and a bar joins equal neighbours
   rather than drawing a sliver per window

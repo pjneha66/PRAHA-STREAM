@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.57** · Android phone release: [v2.11.57](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.57)
+Current version: **2.11.58** · Android phone release: [v2.11.58](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.58)
 
-**What's new in 2.11.57** — **Most replayed** from YouTube's own watch page: the heat windows arrive in the player response, so the watch page draws them as a bar and a tap jumps to the peak ("Most replayed · 1:00"); a video without a graph, or a flat one, draws nothing. And the **Downloads** tab reads like [Gopeed](https://github.com/GopeedLab/gopeed)'s panel — a speed and a time left from the bytes it has seen, from the same engine that plans a range per connection, resumes each from its own offset, starts the next queued task while the list is not full, and waits longer for each retry.
+**What's new in 2.11.58** — the Books tab reads **Z-Library** and **WeLib** beside Anna's Archive. Their search is in the source picker (Z-Library at `/s/<query>`, WeLib as Anna's Archive's own mirror), a Z-Library result is its `/book/<id>/<slug>` and never that book's reviews, and WeLib's `/md5/` listing reads the way Anna's does. Both answer a browser check — `z-lib.gd` says "Checking your browser", `welib.gl` redirects to `/verify_captcha` — so their listings open in the browser, where the check and the account live, instead of pretending to be read here.
 
 ---
 

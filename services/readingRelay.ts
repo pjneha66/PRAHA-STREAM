@@ -2,7 +2,10 @@ import { nativeFetchText } from './androidBridge';
 import { comicsRelayUrl } from './comicsRelay';
 
 const isVerificationPage = (html: string) =>
-  /<title>[^<]*(?:just a moment|ddos.guard|verify you are human|human verification)/i.test(html);
+  /<title>[^<]*(?:just a moment|ddos.guard|verify you are human|human verification|checking your browser)/i.test(html)
+  // WeLib answers a redirect at `/verify_captcha`, whose page names itself
+  // "Verify you are human by completing the action below".
+  || /\/verify_captcha/.test(html);
 
 export class ReadingVerificationRequired extends Error {
   constructor() {
@@ -15,7 +18,11 @@ export async function fetchReadingPage(source: string, url: string, headers?: Re
     nativeFetchText(target, { timeoutMs: 6500, headers: requestHeaders });
   const direct = await request(url, headers).catch(() => null);
   const needsVerification = Boolean(direct?.data && isVerificationPage(direct.data));
-  if (source === 'annasarchive' && needsVerification) throw new ReadingVerificationRequired();
+  // Anna's Archive, its WeLib mirror and Z-Library all answer a browser check
+  // to a plain fetch: the reader is told to pass it rather than shown nothing.
+  if (needsVerification && (source === 'annasarchive' || source === 'welib' || source === 'zlib')) {
+    throw new ReadingVerificationRequired();
+  }
   if (direct?.ok && direct.data && !needsVerification) return direct.data;
 
   if (import.meta.env.MODE !== 'test') {

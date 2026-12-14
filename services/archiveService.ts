@@ -22,7 +22,7 @@ export interface BookItem {
   openLibraryKey?: string;
   /** Direct download link for sources (e.g. Bookracy) that have no archive.org identifier. */
   downloadUrl?: string;
-  source: 'openlibrary' | 'archive' | 'annasarchive' | 'oceanofpdf';
+  source: 'openlibrary' | 'archive' | 'annasarchive' | 'oceanofpdf' | 'welib' | 'zlib';
   sourceUrl?: string;
   note?: string;
   /** Lending-locked on archive.org — page images are 403 without a loan. */
