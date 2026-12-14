@@ -58,6 +58,19 @@ committed), binaries and media are excluded, so the map stays source-level.
   `searchNovels`, `parseNovel`, `parsePage`, `parseChapter`). They run in
   `services/nuvioWorker.ts`, which carries the LNReader `require` libraries;
   the plugin's store travels in and out of each run, per plugin.
+- `services/localEpub.ts` — a book on this device (VyseTV's `local_epub` +
+  `novel_library`): the `.epub` kept in IndexedDB with its metadata and chapter
+  list, so the shelf paints before a book opens. A chapter is rendered through
+  `epubjs` and read with the same `htmlToParagraphs` the extension readers use.
+  Its own tests pin the seam to the reader, not `epubjs` itself.
+- `services/novelPosition.ts` — where a reader stopped inside a chapter: one
+  paragraph per (novel, chapter), capped at 400 entries so a shelf stays small.
+  The reader restores it after the text is in and saves it on scroll, throttled
+  to a second — a scroll event fires per frame.
+- `services/novelSources.ts` — which novel readers a profile reads from (VyseTV's
+  Sources page): the readers that are off are kept by id, the picker offers only
+  the ones on, and a choice that is no longer offered falls back to the first
+  reader that is. Empty means every reader is on.
 - `services/playerExtras.ts` — the six player extras' decisions, pure: chapter
   marks, subtitle delay steps, a style as mpv properties (with
   `sub-ass-override=force`), a shader chain, and refresh-rate matching. The

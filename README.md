@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.52** · Android phone release: [v2.11.52](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.52)
+Current version: **2.11.53** · Android phone release: [v2.11.53](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.53)
 
-**What's new in 2.11.51** — Manga reaches all **308** of VyseTV's sites through the Manga page's new **Vyse sites** source (Madara, MangaThemesia, one-series, Blogger, GigaViewer, FoOlSlide, Guya, MangaPark, Flame Comics, MangaBats, MangaKatana, MangaTown, FoxHere, MangaHubSite and MANGA Plus), read with a protobuf reader, a JavaScript unpacker and an AES-GCM opener. Two new tabs — **Radio** (SomaFM and Radio Browser) and **Shorts** (the short films in your own catalogs) — and the **Library** rebuilt in the same language. The player gains chapter marks, a subtitle sync panel, an ASS style menu, a mini player, two upscaling shaders and refresh-rate matching. Novels run LNReader plugins, audiobooks reach all nine sources, and torrent playback stops opening an `.nfo` or an extra instead of the film.
+**What's new in 2.11.53** — Novels are complete against VyseTV. **Sources** now lets you switch a reader off without removing it: the list stays, the picker and the loaders both honour the choice, and a source you switched off falls back to the first reader that is on. **Local EPUB** — open a `.epub` from the device and it is kept in a library (in IndexedDB, so a shelf paints before a book opens), its chapters read from the spine and its text through the same reader as everything else. Every novel card names the **source it came from**, and the reader keeps your **place inside a chapter**, not just the chapter: one paragraph per chapter, restored when you come back, saved as you scroll.
 
 ---
 

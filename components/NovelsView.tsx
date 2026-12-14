@@ -12,6 +12,14 @@ import {
   type NovelPluginEntry, type NovelPluginRepository,
 } from '../services/novelPlugins';
 import { htmlToParagraphs } from '../services/ecosystems/reading';
+import { readNovelPosition, saveNovelPosition } from '../services/novelPosition';
+import {
+  addLocalEpub, listLocalBooks, localBookAsNovel, localBookChapters, localChapterText,
+  removeLocalBook, type LocalBook,
+} from '../services/localEpub';
+import {
+  enableAllNovelSources, isNovelSourceEnabled, readDisabledNovelSources, toggleNovelSource,
+} from '../services/novelSources';
 
 /** An ecosystem source in the picker: `eco:<extension key>`. */
 type EcoNovelSource = `eco:${string}`;
@@ -38,9 +46,32 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
   adultMode?: NsfwMode;
 } = {}) {
   const extensions = installedReadingExtensions('novel', adultMode);
+  /**
+   * A choice that is no longer offered — switched off on the Sources panel, or a
+   * plugin whose repository is gone — falls back to the first reader that is on,
+   * so the picker never shows a source nobody can read.
+   */
+  const enabledFallback = (current: NovelSource | EcoNovelSource, disabled: string[]): NovelSource | EcoNovelSource => {
+    if (current.startsWith('plugin:')) {
+      return isNovelSourceEnabled(current, disabled) ? current : 'readnovelfull';
+    }
+    if (current.startsWith('eco:')) return current;
+    if (isNovelSourceEnabled(current, disabled)) return current;
+    const first = Object.keys(NOVEL_SOURCES).find((id) => isNovelSourceEnabled(id, disabled));
+    return (first as NovelSource | undefined) ?? 'readnovelfull';
+  };
+
   const [source, setSource] = useState<NovelSource | EcoNovelSource>(() =>
     extensionOnly ? `eco:${extensions[0]?.key ?? ''}` : 'readnovelfull');
 
+  // Which readers this profile reads from (VyseTV's Sources page): the list
+  // stays, and a reader nobody wants is simply not asked.
+  const [disabledSources, setDisabledSources] = useState<string[]>(() => readDisabledNovelSources());
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  // Books kept on this device (VyseTV's Novel library): metadata and chapters
+  // are on the shelf; the file itself is read when a chapter opens.
+  const [localBooks, setLocalBooks] = useState<LocalBook[]>([]);
+  const [localError, setLocalError] = useState('');
   const [repositories, setRepositories] = useState<NovelPluginRepository[]>([]);
   const [repositoryUrls, setRepositoryUrls] = useState<string[]>(() => readNovelRepositories());
   const [repositoryInput, setRepositoryInput] = useState('');
@@ -72,6 +103,12 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     });
     return () => { active = false; };
   }, [repositoryUrls]);
+
+  useEffect(() => {
+    let active = true;
+    void listLocalBooks().then((books) => { if (active) setLocalBooks(books); });
+    return () => { active = false; };
+  }, []);
 
   const pluginEntry: NovelPluginEntry | null = source.startsWith('plugin:')
     ? novelPluginFromKey(source, repositories)
@@ -132,8 +169,11 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     setChapters([]);
     setChapterError('');
     const ecoExtension = novelExtensionOf(selected.ecoKey, adultMode);
+    const local = selected.url.startsWith('local:') ? localBooks.find((book) => book.id === selected.url) : null;
     const selectedPlugin = selected.pluginKey ? novelPluginFromKey(selected.pluginKey, repositories) : null;
-    const loader = selectedPlugin
+    const loader = local
+      ? Promise.resolve({ items: localBookChapters(local), pageCount: 1 })
+      : selectedPlugin
       ? (chapterPage > 1
         ? novelChapterPage(selectedPlugin, selected.url, chapterPage).then((items) => ({ items, pageCount: chapterPage }))
         : novelDetails(selectedPlugin, selected.url).then((details) => ({
@@ -169,6 +209,35 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
   }, [selected, chapterPage, adultMode]);
 
   const chapter = chapterIndex === null ? undefined : chapters[chapterIndex];
+
+  /**
+   * The place is saved as the reader scrolls, throttled to a second: a scroll
+   * event fires per frame, and writing per frame would write hundreds of times.
+   */
+  useEffect(() => {
+    const node = reader.current;
+    if (!node || !selected || !chapter) return;
+    let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+    const onScroll = () => {
+      if (timer !== null) return;
+      timer = globalThis.setTimeout(() => {
+        timer = null;
+        if (!reader.current || !selected) return;
+        const paragraphs = Array.from(reader.current.querySelectorAll('p'));
+        const top = reader.current.scrollTop + 24;
+        let paragraph = 0;
+        paragraphs.forEach((element, index) => {
+          if ((element as HTMLElement).offsetTop <= top) paragraph = index;
+        });
+        saveNovelPosition(selected.url, chapter.url, paragraph);
+      }, 1000);
+    };
+    node.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      node.removeEventListener('scroll', onScroll);
+      if (timer !== null) globalThis.clearTimeout(timer);
+    };
+  }, [selected, chapter, paragraphs.length]);
   useEffect(() => {
     if (!selected || !chapter) return;
     let active = true;
@@ -177,7 +246,12 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     if (reader.current) reader.current.scrollTop = 0;
     const ecoExtension = novelExtensionOf(chapter.ecoKey, adultMode);
     const chapterPlugin = chapter.pluginKey ? novelPluginFromKey(chapter.pluginKey, repositories) : null;
-    const loader = chapterPlugin
+    const localChapter = chapter.url.startsWith('local:')
+      ? chapter.url.slice('local:'.length).split('#').map((part, index) => (index === 1 ? Number(part) : part))
+      : null;
+    const loader = localChapter
+      ? localChapterText(String(localChapter[0]), Number(localChapter[1]) || 0)
+      : chapterPlugin
       ? novelChapterText(chapterPlugin, chapter.url).then((html) => htmlToParagraphs(html))
       : ecoExtension
         ? ecoNovelText(ecoExtension, chapter.url)
@@ -185,6 +259,15 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
           : loadNovelText(chapter);
     loader.then((text) => {
       if (!active) return;
+      // The chapter opens where it was left: the paragraph is restored after
+      // the text is in, because before that there is nothing to scroll to.
+      const paragraph = readNovelPosition(selected.url, chapter.url);
+      if (paragraph > 0 && reader.current) {
+        globalThis.setTimeout(() => {
+          const target = reader.current?.querySelector(`p:nth-of-type(${paragraph + 1})`);
+          if (target && reader.current) reader.current.scrollTop = (target as HTMLElement).offsetTop - 12;
+        }, 0);
+      }
       setParagraphs(text);
       try { localStorage.setItem(`praha.novel.chapter:${selected.url}`, JSON.stringify({ url: chapter.url, page: chapterPage })); } catch { /* Reading remains available. */ }
     }).catch((reason: unknown) => { if (active) setChapterError(reason instanceof Error ? reason.message : 'Could not open the chapter.'); });
@@ -233,15 +316,113 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
         <input type="search" aria-label={`Search ${heading.toLowerCase()}`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${heading.toLowerCase()}`} />
         <button type="submit" className="button button-primary">Search</button>
       </form>
+      {!extensionOnly && (
+        <div className="novel-local">
+          <label className="novel-local-open">
+            <input
+              type="file"
+              accept=".epub,application/epub+zip"
+              aria-label="Open an EPUB from this device"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                setLocalError('');
+                try {
+                  await addLocalEpub(file);
+                  setLocalBooks(await listLocalBooks());
+                } catch (error) {
+                  setLocalError(error instanceof Error ? error.message : 'That file could not be opened.');
+                }
+              }}
+            />
+            <span>Open an EPUB</span>
+          </label>
+          {localError ? <p role="alert">{localError}</p> : null}
+          {localBooks.length ? (
+            <ul className="novel-local-shelf">
+              {localBooks.map((book) => (
+                <li key={book.id}>
+                  <button
+                    type="button"
+                    className="novel-local-book"
+                    onClick={() => setSelected({ ...localBookAsNovel(book) })}
+                  >
+                    {book.cover ? <img src={book.cover} alt="" loading="lazy" /> : <span className="novel-local-fallback" />}
+                    <strong>{book.title}</strong>
+                    <small>{book.chapters.length} chapters</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Remove ${book.title} from this device`}
+                    onClick={async () => {
+                      await removeLocalBook(book.id);
+                      setLocalBooks((current) => current.filter((entry) => entry.id !== book.id));
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      )}
+
+      {!extensionOnly && (
+        <details className="reading-options novel-sources" open={sourcesOpen} onToggle={(event) => setSourcesOpen((event.target as HTMLDetailsElement).open)}>
+          <summary>Sources · choose what you read from</summary>
+          <ul className="novel-source-list">
+            {Object.entries(NOVEL_SOURCES).map(([id, site]) => (
+              <li key={id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isNovelSourceEnabled(id, disabledSources)}
+                    onChange={() => setDisabledSources(toggleNovelSource(id))}
+                  />
+                  {site.label}
+                </label>
+              </li>
+            ))}
+            {repositories.flatMap((repository) => repository.plugins.map((plugin) => {
+              const key = novelPluginKey(plugin);
+              return (
+                <li key={key}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={isNovelSourceEnabled(key, disabledSources)}
+                      onChange={() => setDisabledSources(toggleNovelSource(key))}
+                    />
+                    {plugin.name} <small>plugin</small>
+                  </label>
+                </li>
+              );
+            }))}
+          </ul>
+          {disabledSources.length ? (
+            <button type="button" className="button button-secondary" onClick={() => { enableAllNovelSources(); setDisabledSources([]); }}>
+              Turn every source back on
+            </button>
+          ) : null}
+        </details>
+      )}
+
       <div className="reading-controls">
         <select className="reading-select" aria-label="Novel source" value={source} onChange={(event) => chooseSource(event.target.value as NovelSource | EcoNovelSource)}>
-          {!extensionOnly && Object.entries(NOVEL_SOURCES).map(([id, site]) => <option key={id} value={id}>{site.label}</option>)}
+          {!extensionOnly && Object.entries(NOVEL_SOURCES)
+            .filter(([id]) => isNovelSourceEnabled(id, disabledSources))
+            .map(([id, site]) => <option key={id} value={id}>{site.label}</option>)}
           {extensions.map((entry) => (
             <option key={entry.key} value={`eco:${entry.key}`}>{entry.name} (extension)</option>
           ))}
-          {repositories.flatMap((repository) => repository.plugins.map((plugin) => (
-            <option key={plugin.url} value={novelPluginKey(plugin)}>{plugin.name} (plugin)</option>
-          )))}
+          {repositories.flatMap((repository) => repository.plugins
+            .filter((plugin) => isNovelSourceEnabled(novelPluginKey(plugin), disabledSources))
+            .map((plugin) => (
+              <option key={plugin.url} value={novelPluginKey(plugin)}>{plugin.name} (plugin)</option>
+            )))}
         </select>
         {!extensionOnly && <details className="reading-options">
           <summary>Novel plugins</summary>
@@ -306,6 +487,19 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
             <span className="novel-cover" aria-hidden="true"><Artwork src={novel.cover} alt={novel.title} priority={index < 2} /></span>
             <strong>{novel.title}</strong>
             {novel.author && <small>{novel.author}</small>}
+            {/* Which source the title came from, the way VyseTV labels a row:
+                a built-in reader by its name, a plugin by its own. */}
+            {/* A card's own name is its title: the source is metadata, so it is
+                kept out of the button's accessible name. */}
+            <small className="novel-source-badge" aria-hidden="true">
+              {novel.pluginKey
+                ? pluginEntry?.name ?? 'Novel plugin'
+                : novel.source
+                  ? NOVEL_SOURCES[novel.source]?.label ?? novel.source
+                  : novel.ecoKey
+                    ? 'Extension'
+                    : 'Source'}
+            </small>
           </button>
         ))}
       </div>

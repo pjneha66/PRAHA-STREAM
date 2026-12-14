@@ -63,3 +63,99 @@
 }
 .novel-plugin-list li button:hover { opacity: 1; }
 .novel-plugin-hint { margin: 4px 0 0; font-size: 0.78rem; opacity: 0.55; }
+
+/* Which source a title came from: a quiet badge under the author, so a reader
+   can tell a built-in reader from a plugin without opening the book. */
+.novel-source-badge {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: 0.68rem !important;
+  letter-spacing: 0.02em;
+  opacity: 0.6;
+}
+
+/* The Sources panel: the readers this profile reads from, one switch each. */
+.novel-sources { margin-bottom: 10px; }
+.novel-source-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 14px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.novel-source-list label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  opacity: 0.85;
+  cursor: pointer;
+}
+.novel-source-list label small {
+  font-size: 0.68rem;
+  opacity: 0.5;
+  letter-spacing: 0.02em;
+}
+
+/* A book on this device: kept on the shelf beside the sources, with the file
+   itself untouched until a chapter opens. */
+.novel-local {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.novel-local-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, currentColor 22%, transparent);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.novel-local-open input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.novel-local-shelf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.novel-local-shelf li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.novel-local-book {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+.novel-local-book img,
+.novel-local-fallback {
+  width: 28px;
+  height: 40px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.novel-local-book small { opacity: 0.55; font-size: 0.72rem; }
