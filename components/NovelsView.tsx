@@ -5,6 +5,13 @@ import { loadNovelChapters, loadNovelText, NOVEL_SOURCES, searchNovels, type Nov
 import { ecoNovelChapters, ecoNovelSearch, ecoNovelText, installedReadingExtensions } from '../services/ecosystems/reading';
 import type { EcosystemExtension } from '../services/ecosystems/store';
 import type { NsfwMode } from '../types';
+import {
+  loadNovelRepositories, novelChapterPage, novelChapterText, novelDetails,
+  novelPluginFromKey, novelPluginKey, popularNovels, readNovelRepositories,
+  saveNovelRepositories, searchNovels as searchNovelPlugins,
+  type NovelPluginEntry, type NovelPluginRepository,
+} from '../services/novelPlugins';
+import { htmlToParagraphs } from '../services/ecosystems/reading';
 
 /** An ecosystem source in the picker: `eco:<extension key>`. */
 type EcoNovelSource = `eco:${string}`;
@@ -34,6 +41,10 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
   const [source, setSource] = useState<NovelSource | EcoNovelSource>(() =>
     extensionOnly ? `eco:${extensions[0]?.key ?? ''}` : 'readnovelfull');
 
+  const [repositories, setRepositories] = useState<NovelPluginRepository[]>([]);
+  const [repositoryUrls, setRepositoryUrls] = useState<string[]>(() => readNovelRepositories());
+  const [repositoryInput, setRepositoryInput] = useState('');
+  const [repositoryError, setRepositoryError] = useState('');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -56,8 +67,41 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
 
   useEffect(() => {
     let active = true;
+    void loadNovelRepositories(repositoryUrls).then((loaded) => {
+      if (active) setRepositories(loaded);
+    });
+    return () => { active = false; };
+  }, [repositoryUrls]);
+
+  const pluginEntry: NovelPluginEntry | null = source.startsWith('plugin:')
+    ? novelPluginFromKey(source, repositories)
+    : null;
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError('');
+    if (source.startsWith('plugin:')) {
+      // A novel plugin answers a page of books, or nothing when its repository
+      // has not finished loading yet.
+      if (!pluginEntry) {
+        setLoading(false);
+        return () => { active = false; };
+      }
+      const job = search.trim()
+        ? searchNovelPlugins(pluginEntry, search, page)
+        : popularNovels(pluginEntry, page, { latest: false });
+      job.then((books) => {
+        if (!active) return;
+        const mapped: Novel[] = books.map((book) => ({
+          title: book.name, url: book.path, cover: book.cover, pluginKey: novelPluginKey(pluginEntry),
+        }));
+        setItems((previous) => page === 1 ? mapped : [...previous, ...mapped]);
+        setHasMore(books.length > 0);
+      }).catch(() => { if (active) setError('Could not load this novel catalog.'); })
+        .finally(() => { if (active) setLoading(false); });
+      return () => { active = false; };
+    }
     const ecoExtension = novelExtensionOf(source.startsWith('eco:') ? source.slice(4) : null, adultMode);
     const loader = ecoExtension
       ? ecoNovelSearch(ecoExtension, search, page)
@@ -88,10 +132,20 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     setChapters([]);
     setChapterError('');
     const ecoExtension = novelExtensionOf(selected.ecoKey, adultMode);
-    const loader = ecoExtension
-      ? ecoNovelChapters(ecoExtension, selected.url).then((items) => ({ items, pageCount: 1 }))
-      : selected.ecoKey ? Promise.reject(new Error('This extension is unavailable.'))
-        : loadNovelChapters(selected, chapterPage);
+    const selectedPlugin = selected.pluginKey ? novelPluginFromKey(selected.pluginKey, repositories) : null;
+    const loader = selectedPlugin
+      ? (chapterPage > 1
+        ? novelChapterPage(selectedPlugin, selected.url, chapterPage).then((items) => ({ items, pageCount: chapterPage }))
+        : novelDetails(selectedPlugin, selected.url).then((details) => ({
+          items: details.chapters.map((entry) => ({
+            title: entry.name, url: entry.path, pluginKey: selected.pluginKey,
+          })),
+          pageCount: details.totalPages ?? 1,
+        })))
+      : ecoExtension
+        ? ecoNovelChapters(ecoExtension, selected.url).then((items) => ({ items, pageCount: 1 }))
+        : selected.ecoKey ? Promise.reject(new Error('This extension is unavailable.'))
+          : loadNovelChapters(selected, chapterPage);
     loader.then((result) => {
       if (!active) return;
       // A remembered page group can disappear when a source re-paginates.
@@ -122,10 +176,13 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     setChapterError('');
     if (reader.current) reader.current.scrollTop = 0;
     const ecoExtension = novelExtensionOf(chapter.ecoKey, adultMode);
-    const loader = ecoExtension
-      ? ecoNovelText(ecoExtension, chapter.url)
-      : chapter.ecoKey ? Promise.reject(new Error('This extension is unavailable.'))
-        : loadNovelText(chapter);
+    const chapterPlugin = chapter.pluginKey ? novelPluginFromKey(chapter.pluginKey, repositories) : null;
+    const loader = chapterPlugin
+      ? novelChapterText(chapterPlugin, chapter.url).then((html) => htmlToParagraphs(html))
+      : ecoExtension
+        ? ecoNovelText(ecoExtension, chapter.url)
+        : chapter.ecoKey ? Promise.reject(new Error('This extension is unavailable.'))
+          : loadNovelText(chapter);
     loader.then((text) => {
       if (!active) return;
       setParagraphs(text);
@@ -182,7 +239,58 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
           {extensions.map((entry) => (
             <option key={entry.key} value={`eco:${entry.key}`}>{entry.name} (extension)</option>
           ))}
+          {repositories.flatMap((repository) => repository.plugins.map((plugin) => (
+            <option key={plugin.url} value={novelPluginKey(plugin)}>{plugin.name} (plugin)</option>
+          )))}
         </select>
+        {!extensionOnly && <details className="reading-options">
+          <summary>Novel plugins</summary>
+          <form
+            className="novel-plugin-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const url = repositoryInput.trim();
+              if (!/^https?:\/\//i.test(url)) {
+                setRepositoryError('Paste the repository’s plugins.json link.');
+                return;
+              }
+              setRepositoryError('');
+              const next = [...new Set([url, ...repositoryUrls])];
+              setRepositoryUrls(next);
+              saveNovelRepositories(next);
+              setRepositoryInput('');
+            }}
+          >
+            <input
+              value={repositoryInput}
+              onChange={(event) => setRepositoryInput(event.target.value)}
+              placeholder="https://…/plugins.json"
+              aria-label="Novel plugin repository"
+            />
+            <button type="submit" className="button button-secondary">Add</button>
+          </form>
+          {repositoryError ? <p role="alert">{repositoryError}</p> : null}
+          {repositoryUrls.length ? (
+            <ul className="novel-plugin-list">
+              {repositoryUrls.map((url) => (
+                <li key={url}>
+                  <span>{url.replace(/^https?:\/\//, '')}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${url}`}
+                    onClick={() => {
+                      const next = repositoryUrls.filter((entry) => entry !== url);
+                      setRepositoryUrls(next);
+                      saveNovelRepositories(next);
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="novel-plugin-hint">Add an LNReader-style plugins.json to read its books.</p>}
+        </details>}
         {!extensionOnly && <details className="reading-options">
           <summary>Source directories</summary>
           <ReadingSourceDirectory repository="lnreader" readers={{ 'The Wandering Inn': () => chooseSource('wanderinginn') }} />

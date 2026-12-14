@@ -4,6 +4,7 @@ import {
   mpvAvailable,
   type MpvRect,
   type MpvTrack,
+  setMpvShaderDir,
 } from './mpvBridge';
 
 /**
@@ -133,7 +134,10 @@ class MpvEngine {
     const generation = this.generation;
     // Hardware decoding is what the native plugin's `vo=mediacodec` path
     // requires; a plugin built without it starts on the GL chain instead.
-    await PrahaMpv.initialize({ hardwareDecoding: true });
+    const setup = await PrahaMpv.initialize({ hardwareDecoding: true });
+    // The shader folder is answered once, at init: `glsl-shaders` takes paths
+    // and the app's files dir is the only one that holds them.
+    setMpvShaderDir(setup?.shaderDir);
 
     const handles = [
       await PrahaMpv.addListener('propertyChange', (event) => {

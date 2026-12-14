@@ -22,6 +22,8 @@ export interface MangaItem {
   synopsis?: string;
   url: string;
   kotatsuProvider?: 'twokinds' | 'weebcentral' | 'webtoons' | ExtraKotatsuProvider;
+  /** The VyseTV roster site this item came from, for the `Vyse` source. */
+  vyseSite?: string;
 }
 
 export interface MangaChapter {

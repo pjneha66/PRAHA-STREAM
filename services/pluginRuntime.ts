@@ -45,8 +45,10 @@ interface PluginJobMessage {
   type: 'plugin-run';
   code: string;
   query: Record<string, unknown>;
-  kind: 'plugin' | 'scraper' | 'vega' | 'ecosystem';
+  kind: 'plugin' | 'scraper' | 'vega' | 'ecosystem' | 'novel';
   name?: string;
+  /** A novel plugin's own store, as the app kept it last run. */
+  storage?: Record<string, unknown>;
   /** Ask this global instead of `getStreams` — a catalog page, a title's details. */
   entry?: string;
   /** Positional entry arguments (ecosystem extensions are called positionally). */
@@ -64,6 +66,8 @@ interface PluginDoneMessage {
   value?: unknown;
   log?: string[];
   error?: string;
+  /** A novel plugin's store after the run. */
+  storage?: Record<string, unknown>;
 }
 
 /** A named function's answer, for the browsing and details pages. */
@@ -71,6 +75,8 @@ export interface PluginEntryResult {
   value: unknown;
   log: string[];
   error?: string;
+  /** A novel plugin's store after the run, to keep for next time. */
+  storage?: Record<string, unknown>;
 }
 
 /** What the worker asks for mid-run. */
@@ -168,7 +174,13 @@ export function runPluginEntry(
   plugin: PluginEntry,
   composed: ComposedPlugin,
   entry: string,
-  args: Record<string, unknown>,
+  /**
+   * The entry's arguments: an array is passed positionally (a novel plugin's
+   * `parseChapter(path)`, `popularNovels(page, options)`), an object as the
+   * single query a stream ask carries.
+   */
+  args: Record<string, unknown> | unknown[],
+  options: { storage?: Record<string, unknown>; timeoutMs?: number } = {},
 ): Promise<PluginEntryResult> {
   return new Promise((resolve) => {
     runJob(plugin, composed, args, entry, (done, log) => {
@@ -176,8 +188,9 @@ export function runPluginEntry(
         value: done.ok ? done.value ?? null : null,
         log,
         error: done.ok ? undefined : done.error || 'The plugin failed.',
+        storage: done.storage,
       });
-    });
+    }, options);
   });
 }
 
@@ -241,12 +254,14 @@ function restoreTmdbKeyInHeaders(headers: Record<string, string> | undefined): R
 interface RunJobOptions {
   args?: unknown[];
   timeoutMs?: number;
+  /** A novel plugin's store, handed to the worker for this run. */
+  storage?: Record<string, unknown>;
 }
 
 function runJob(
   plugin: Pick<PluginEntry, 'name'>,
   composed: ComposedPlugin,
-  query: Record<string, unknown>,
+  query: Record<string, unknown> | unknown[],
   entry: string | undefined,
   settle: (done: PluginDoneMessage, log: string[]) => void,
   options: RunJobOptions = {},
@@ -319,14 +334,19 @@ function runJob(
     finish({ type: 'plugin-done', ok: false, error: event.message || 'The plugin crashed.' }, []);
   };
 
+  // An array is the call's arguments, not its query: the worker passes it
+  // positionally (see its `callArgs`), so it travels as `args` beside an empty
+  // query rather than as the one query object.
+  const positional = Array.isArray(query);
   const job: PluginJobMessage = {
     type: 'plugin-run',
     code: composed.code,
-    query,
+    query: positional ? {} : query,
     kind: composed.kind,
     name: plugin.name,
     entry,
-    ...(options.args ? { args: options.args } : {}),
+    ...(positional ? { args: query } : options.args ? { args: options.args } : {}),
+    ...(options.storage ? { storage: options.storage } : {}),
     ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
   };
   worker.postMessage(job);

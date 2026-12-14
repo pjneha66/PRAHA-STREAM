@@ -57,3 +57,14 @@ android/cloudstream-lib/build/
 
 # Standalone Comics relay deployment
 relay/.vercel/
+
+# graphify code map (generated, rebuilt with `graphify update .`)
+graphify-out/
+
+# Built APKs at the repo root and generated screenshots: artefacts, not source.
+/*.apk
+outputs/
+
+# Agent workspace data (attachments, token caches) — not project source.
+.codex-attachments/
+.token-saver/

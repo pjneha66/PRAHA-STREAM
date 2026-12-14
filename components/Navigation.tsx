@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Blocks, BookHeadphones, BookMarked, BookOpen, Boxes, CalendarDays, Check, Compass, Download, Home, Layers, LayoutGrid, Library,
-  Mic2, Music2, Play, Plus, Search, Send, Settings, Sparkles, Tv, Tv2,
+  Blocks, BookHeadphones, BookMarked, BookOpen, Boxes, CalendarDays, Check, Clapperboard, Compass, Download, Home, Layers,
+  LayoutGrid, Library, Mic2, Music2, Play, Plus, Radio, Search, Send, Settings, Sparkles, Tv, Tv2,
   Trash2, UserPlus, Users, X,
 } from 'lucide-react';
 import { ProfileAvatar } from './ProfilePicker';
@@ -53,6 +53,8 @@ const mainNav = [
   { id: 'explore' as const, label: 'Explore', icon: LayoutGrid },
   { id: 'collections' as const, label: 'Collections', icon: Layers },
   { id: 'library' as const, label: 'My Library', icon: Library },
+  { id: 'shorts' as const, label: 'Shorts', icon: Clapperboard },
+  { id: 'radio' as const, label: 'Radio', icon: Radio },
 ];
 
 const primaryMobileNavItems = [
@@ -74,6 +76,8 @@ const moreNavItems = [
   { id: 'collections' as const, label: 'Collections', icon: Layers, desc: 'Franchises & shared universes' },
   { id: 'music' as const, label: 'Music Streaming', icon: Music2, desc: 'High-res audio, albums & charts' },
   { id: 'audiobooks' as const, label: 'Audiobooks', icon: BookHeadphones, desc: '9 audiobook sources & player' },
+  { id: 'shorts' as const, label: 'Shorts', icon: Clapperboard, desc: 'Short films from your catalogs' },
+  { id: 'radio' as const, label: 'Radio', icon: Radio, desc: 'SomaFM & Radio Browser stations' },
   { id: 'flow' as const, label: 'MeeTube', icon: Play, desc: 'MeeTube & MeeTune video and music' },
   { id: 'discover' as const, label: 'Discover', icon: Compass, desc: 'Recommendations & genres' },
   { id: 'library' as const, label: 'My Library', icon: Library, desc: 'Watchlist & history' },

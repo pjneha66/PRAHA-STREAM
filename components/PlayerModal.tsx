@@ -330,7 +330,26 @@ const PlayerModal: React.FC<{
     ? `${media.title} · S${season} E${episode || 1}${episodeTitle ? ` — ${episodeTitle}` : ''}`
     : media.title;
 
+  /**
+   * The mini player. It is a class on the same element, never a second render
+   * tree: unmounting the stage to shrink it would tear the session down, which
+   * is the one thing the player must never do to change its size.
+   */
+  const [mini, setMini] = useState(false);
+  useEffect(() => {
+    if (!mini) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setMini(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [mini]);
+
   const handleClose = () => {
+    if (mini) setMini(false);
     try {
       // The player hook tears its own session down, but the modal can close on
       // paths where that effect has not run yet (magnet resolve, embed switch).
@@ -439,8 +458,8 @@ const PlayerModal: React.FC<{
   }
 
   return (
-    <div className="player-backdrop">
-      <section className="player-modal" role="dialog" aria-modal="true" aria-label={`Playing ${fullTitle}`}>
+    <div className={`player-backdrop${mini ? ' is-mini' : ''}`}>
+      <section className={`player-modal${mini ? ' is-mini' : ''}`} role="dialog" aria-modal="true" aria-label={`Playing ${fullTitle}`}>
         <header className="player-header">
           <div>
             <span>NOW PLAYING</span>
@@ -450,6 +469,15 @@ const PlayerModal: React.FC<{
             <div className="player-source-label">
               {activeStream.sourceType === 'nuvio' ? 'NUVIO' : 'STREMIO'} · {activeStream.sourceName}
             </div>
+            <button
+              type="button"
+              className="modal-minimise"
+              onClick={() => setMini((value) => !value)}
+              aria-label={mini ? 'Restore the player' : 'Minimise to the mini player'}
+              title={mini ? 'Restore' : 'Mini player'}
+            >
+              <ChevronDown size={19} />
+            </button>
             <button className="modal-close" onClick={handleClose} aria-label="Close player"><X size={21} /></button>
           </div>
         </header>

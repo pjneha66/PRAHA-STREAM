@@ -71,12 +71,14 @@ const SESSION_PROFILE_KEY = 'praha.v2.session-profile-picked';
 const VideoDownloadsView = React.lazy(() => import('./components/VideoDownloadsView'));
 const DubStudioView = React.lazy(() => import('./components/DubStudioView'));
 const TelegramView = React.lazy(() => import('./components/TelegramView'));
+const ShortsView = React.lazy(() => import('./components/ShortsView'));
+const RadioView = React.lazy(() => import('./components/RadioView'));
 const PlayerModal = React.lazy(() => import('./components/PlayerModal'));
 // The dedicated live-channel player, a port of VyseTV's `LiveTvPlayerPage`.
 // Loaded like `PlayerModal`, so neither is in the first bundle.
 const LiveTvPlayer = React.lazy(() => import('./components/player/LiveTvPlayer'));
 
-const VALID_VIEWS: AppView[] = ['home', 'livetv', 'anime', 'sanka', 'manga', 'music', 'audiobooks', 'books', 'novels', 'discover', 'flow', 'library', 'explore', 'collections', 'cloudstream', 'extensions', 'settings', 'video-downloads', 'dubbing', 'telegram', 'calendar'];
+const VALID_VIEWS: AppView[] = ['home', 'livetv', 'anime', 'sanka', 'manga', 'music', 'audiobooks', 'books', 'novels', 'discover', 'flow', 'library', 'explore', 'collections', 'cloudstream', 'extensions', 'settings', 'video-downloads', 'dubbing', 'telegram', 'calendar', 'shorts', 'radio'];
 
 function parseHashView(): AppView {
   if (typeof window === 'undefined') return 'home';
@@ -1572,6 +1574,25 @@ const App: React.FC = () => {
           });
         }}
       />
+    );
+  } else if (view === 'shorts') {
+    page = (
+      <React.Suspense fallback={<p role="status">Loading…</p>}>
+        <ShortsView
+          addons={allAddons}
+          onInstallAddon={(addon) => setAddons((existing) => (
+            existing.some((entry) => entry.manifestUrl === addon.manifestUrl) ? existing : [...existing, addon]
+          ))}
+          onPlay={(item) => openSources(item)}
+          onOpenDetails={(item) => openDetails(item)}
+        />
+      </React.Suspense>
+    );
+  } else if (view === 'radio') {
+    page = (
+      <React.Suspense fallback={<p role="status">Loading…</p>}>
+        <RadioView />
+      </React.Suspense>
     );
   } else if (view === 'audiobooks') {
     page = <AudiobooksView />;

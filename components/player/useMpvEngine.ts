@@ -6,7 +6,8 @@ import type { MediaItem, PlayerEngineId, PlayerSettings, StreamSubtitle } from '
 import {
   enterNativeAndroidPip, isAndroidApp, setImmersiveFullscreen,
 } from '../../services/androidBridge';
-import { mpvAvailable } from '../../services/mpvBridge';
+import { PrahaMpv, mpvAvailable } from '../../services/mpvBridge';
+import { chaptersFromMpv, type PlayerChapter } from '../../services/playerExtras';
 import { media3Available, PrahaMedia3 } from '../../services/media3Bridge';
 import {
   hideNowPlaying, onNowPlayingControl, showNowPlaying, updateNowPlaying,
@@ -1485,6 +1486,50 @@ export function useMpvEngine({
     });
   }, []);
 
+  /**
+   * The six player extras read and written through libmpv itself: a chapter
+   * list, a subtitle delay, a style's properties, a shader chain and the
+   * display's refresh rate. Each is a no-op where the native player is absent
+   * (the web build), so the UI can stay the same.
+   */
+  const setSubtitleDelay = useCallback(async (seconds: number) => {
+    try { await PrahaMpv.setSubtitleDelay({ seconds }); } catch { /* no native player */ }
+  }, []);
+
+  const setProperties = useCallback(async (properties: Record<string, string>) => {
+    for (const [name, value] of Object.entries(properties)) {
+      try { await PrahaMpv.setProperty({ name, value }); } catch { /* no native player */ }
+    }
+  }, []);
+
+  const getChapters = useCallback(async (): Promise<PlayerChapter[]> => {
+    try {
+      const answer = await (PrahaMpv as unknown as { getChapters?: () => Promise<{ chapters?: Array<{ title?: string; time?: number }> }> })
+        .getChapters?.();
+      return chaptersFromMpv(answer?.chapters);
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const getPlaybackInfo = useCallback(async (): Promise<{ fps: number; duration: number } | null> => {
+    try {
+      const answer = await (PrahaMpv as unknown as { getPlaybackInfo?: () => Promise<{ fps?: number; duration?: number }> })
+        .getPlaybackInfo?.();
+      if (!answer) return null;
+      return { fps: Number(answer.fps) || 0, duration: Number(answer.duration) || 0 };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const setRefreshRate = useCallback(async (hz: number) => {
+    try {
+      await (PrahaMpv as unknown as { setRefreshRate?: (options: { hz: number }) => Promise<unknown> })
+        .setRefreshRate?.({ hz });
+    } catch { /* no native player */ }
+  }, []);
+
   return {
     videoRef, ready, waiting, playing, currentTime, duration, buffered,
     volume: currentVolume, muted, rate, levels, currentLevel,
@@ -1496,5 +1541,6 @@ export function useMpvEngine({
     setDubDuck, setVolume, toggleMute, setSpeed, setLevel,
     selectAudio, cycleAudio, selectText, cycleText,
     toggleFullscreen, togglePip, promptCast, saveFrame, toggleLoop, retry, recoveryAttempts, recoveryStatus,
+    setSubtitleDelay, setProperties, getChapters, getPlaybackInfo, setRefreshRate,
   };
 }

@@ -11,6 +11,9 @@ import type { MangaSource, ReadingLibraryProps } from '../services/readingLibrar
 import HoldToSaveButton from './HoldToSaveButton';
 import { mangaDexCatalog, mangaDexDetail, mangaDexPages } from '../services/mangaDexService';
 import ReadingSourceDirectory from './ReadingSourceDirectory';
+import MangaSiteRoster from './MangaSiteRoster';
+import { MANGA_SITES, isMangaSitePorted, mangaSiteById, type MangaSite } from '../services/mangaSites';
+import { chaptersOf, listSite, pagesOf, searchSite } from '../services/mangaEngines';
 import type { SankaTitle } from '../services/sankaService';
 import { twokindsCatalog, twokindsDetail, twokindsPages } from '../services/twokindsService';
 import type { NsfwMode } from '../types';
@@ -57,6 +60,8 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<MangaItem[]>([]);
   const [kotatsuProvider, setKotatsuProvider] = useState<KotatsuProvider>('all');
+  // The VyseTV roster site the `Vyse` source reads; the first readable one by default.
+  const [vyseSiteId, setVyseSiteId] = useState<string>(() => (MANGA_SITES.find(isMangaSitePorted)?.id ?? ''));
   // The installed ecosystem extension the Extensions source browses. An item's
   // own id is `<extension key>:<own id>`, so a saved library entry resolves its
   // extension from the id alone.
@@ -105,6 +110,21 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
         const catalog = await ecoMangaCatalog(ecoExtension, submitted, nextPage);
         result = catalog.items;
         more = catalog.hasMore;
+      } else if (source === 'Vyse') {
+        const site = mangaSiteById(vyseSiteId);
+        if (!site) throw new Error('Choose a VyseTV site first.');
+        const cards = submitted ? await searchSite(site, submitted, nextPage) : await listSite(site, 'Latest', nextPage);
+        result = cards.map((card): MangaItem => ({
+          id: card.url,
+          url: card.url,
+          type: 'manga',
+          title: card.title,
+          coverNormal: card.cover || '',
+          coverSmall: card.cover || '',
+          author: card.author,
+          vyseSite: site.id,
+        }));
+        more = cards.length >= 20;
       } else {
         const enabled = (id: KotatsuProvider) => kotatsuProvider === 'all' || kotatsuProvider === id;
         const tasks: Promise<{ items: MangaItem[]; hasMore: boolean }>[] = [];
@@ -228,6 +248,18 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
         if (request !== detailRequest.current) return;
         setChapters(result.chapters.sort(ascending));
         setNextEpisodePage(result.hasMore ? 2 : 0);
+      } else if (source === 'Vyse') {
+        const site = mangaSiteById(item.vyseSite ?? vyseSiteId);
+        if (!site) throw new Error('Choose a VyseTV site first.');
+        const list = await chaptersOf(site, item.id);
+        if (request !== detailRequest.current) return;
+        if (!list.length) throw new Error('This title has no chapters on this site.');
+        setChapters(list.map((entry) => ({
+          id: entry.url,
+          name: entry.title,
+          url: entry.url,
+          chapterNumber: entry.number,
+        })).sort(ascending));
       } else if (source === 'MangaDex' || (source === 'Kotatsu' && item.id === 'twokinds')) {
         const full = source === 'Kotatsu' ? await twokindsDetail() : await mangaDexDetail(item.id, undefined, 'en');
         if (request !== detailRequest.current) return;
@@ -273,6 +305,11 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
       else if (provider) images = await provider.pages(chapter);
       else if (source === 'Kotatsu' && detail?.kotatsuProvider === 'webtoons') images = await webtoonsPages(chapter);
       else if (source === 'Kotatsu' && detail?.id === 'twokinds') images = await twokindsPages(chapter.id);
+      else if (source === 'Vyse') {
+        const site = mangaSiteById(detail?.vyseSite ?? vyseSiteId);
+        if (!site) throw new Error('Choose a VyseTV site first.');
+        images = await pagesOf(site, chapter.url || chapter.id);
+      }
       else if (source === 'MangaDex') images = await mangaDexPages(chapter.id);
       else images = await MangaService.getChapterImages(chapter.id);
       if (request !== detailRequest.current) return;
@@ -351,8 +388,22 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
       <div className="reading-controls">
         {!extensionOnly && <select className="reading-select" aria-label="Manga source" value={source}
           onChange={(event) => onSourceChange(event.target.value as MangaSource)}>
-          {(['WeebCentral', 'MangaDex', 'Kotatsu', ...(ecoExtensions.length ? ['Extensions'] as const : [])] as const).map((name) => <option key={name}>{name}</option>)}
+          {(['WeebCentral', 'MangaDex', 'Kotatsu', ...(ecoExtensions.length ? ['Extensions'] as const : []), 'Vyse'] as const)
+            .map((name) => <option key={name}>{name === 'Vyse' ? 'Vyse sites' : name}</option>)}
         </select>}
+        {source === 'Vyse' && (
+          <select className="reading-select" aria-label="VyseTV site" value={vyseSiteId}
+            onChange={(event) => {
+              pageRequest.current += 1;
+              setItems([]);
+              setPage(1);
+              setVyseSiteId(event.target.value);
+            }}>
+            {MANGA_SITES.filter(isMangaSitePorted).map((site: MangaSite) => (
+              <option key={site.id} value={site.id}>{site.name}</option>
+            ))}
+          </select>
+        )}
         {source === 'Extensions' && (
           <select className="reading-select" aria-label="Extension source" value={ecoExtension?.key ?? ''}
             onChange={(event) => setEcoKey(event.target.value)}>
@@ -375,6 +426,7 @@ const MangaCatalog: React.FC<MangaViewProps & { source: MangaSource; onSourceCha
             GuyaCubari: () => selectProvider('guyacubari'),
           }} />
       )}
+      <MangaSiteRoster />
       <div className="manga-results-heading">
         <h2>{heading}</h2>
         {loading && items.length > 0 ? <span role="status">Loading more results…</span>

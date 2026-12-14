@@ -43,6 +43,9 @@ const fake = vi.hoisted(() => {
 vi.mock('../services/mpvBridge', () => ({
   PrahaMpv: fake.plugin,
   mpvAvailable: () => true,
+  // The shader folder `initialize` answers, kept by the bridge for the chain.
+  setMpvShaderDir: () => {},
+  mpvShaderDir: () => '',
   MPV_OBSERVED_PROPERTIES: { 'time-pos': 'double', duration: 'double', pause: 'flag' },
 }));
 

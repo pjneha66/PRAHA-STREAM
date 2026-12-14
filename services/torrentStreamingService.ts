@@ -1,6 +1,7 @@
 import { isAndroidApp, nativeFetchText } from './androidBridge';
 import type { StreamResult } from '../types';
 import { parseTorrentTitle, torrentFileMatches } from './torrentTitle';
+import { pickTorrServerFileId, type TorrServerFileStat } from './p2p/torrFilePick';
 import { torrServerController } from './p2p/torrServerController';
 import { TorrServerClient } from './p2p/torrServerClient';
 
@@ -28,6 +29,22 @@ interface WebTorrentClient {
 }
 
 const VIDEO_FILE_RE = /\.(mp4|mkv|webm|avi|mov|m4v)$/i;
+
+/**
+ * The `file_stats` of a `/torrents` answer. `add` answers before the metadata
+ * arrives, so this is usually empty and `waitForFiles` follows it: the two
+ * together mean one request is not waited on twice.
+ */
+function torrentFilesFrom(body: string): TorrServerFileStat[] {
+  if (!body) return [];
+  try {
+    const parsed = JSON.parse(body) as { file_stats?: TorrServerFileStat[] };
+    const files = parsed?.file_stats;
+    return Array.isArray(files) ? files : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * True for a URL that points back at this device. TorrServer is configured by
@@ -280,8 +297,10 @@ export class TorrentStreamingEngine {
     }
 
     // Add torrent to TorrServer engine
+    let files: TorrServerFileStat[] = [];
+    let added = false;
     try {
-      await nativeFetchText(`${host}/torrents`, {
+      const answer = await nativeFetchText(`${host}/torrents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -292,13 +311,29 @@ export class TorrentStreamingEngine {
         }),
         timeoutMs: 4000,
       });
+      if (answer.ok && answer.status >= 200 && answer.status < 300) {
+        added = true;
+        files = torrentFilesFrom(answer.data);
+      }
     } catch {
       // Proceed even if add call times out, as GET stream will auto-initialize
     }
 
+    // `add` answers before the metadata does, so the file list still has to be
+    // waited for: `/stream`'s `index` is a 1-based `file_stats[].id`, numbered
+    // in path order, and it is not the addon's `fileIdx` (see
+    // `pickTorrServerFileId`). Sending the addon's number chose whatever the
+    // engine sorted first — an `.nfo`, a sample, or an extra — not the film.
+    // Only once the engine has the torrent: an add that did not answer leaves
+    // nothing to read, and `/stream` starts the torrent itself from the magnet
+    // it is given. Asked of `host`, the engine the add went to, so an engine
+    // the user pointed at in Settings is waited on too.
+    if (added && !files.length) files = await new TorrServerClient(host).waitForFiles(infoHash);
+    const fileId = pickTorrServerFileId(files, { title: options.title, fileIdx: options.fileIdx });
+
     this.activeHash = infoHash;
-    const fileIndexParam = options.fileIdx !== undefined ? `&index=${options.fileIdx}` : '';
-    const streamUrl = `${host}/stream?link=${encodeURIComponent(magnetLink)}${fileIndexParam}&play=true`;
+    const index = typeof fileId === 'number' && fileId > 0 ? `&index=${fileId}` : '';
+    const streamUrl = `${host}/stream?link=${encodeURIComponent(magnetLink)}${index}&play=true`;
 
     return { streamUrl, infoHash };
   }

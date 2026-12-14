@@ -25,3 +25,41 @@
 .novel-text p { max-width: 62ch; margin: 0 auto 1em; }
 
 .novel-chapter-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+/* Novel plugins: the repository list a reader adds to, kept inside the same
+   disclosure as the source directories so the picker stays one control. */
+.novel-plugin-form { display: flex; gap: 8px; margin: 8px 0; }
+.novel-plugin-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+}
+.novel-plugin-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.novel-plugin-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+.novel-plugin-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.novel-plugin-list li button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+}
+.novel-plugin-list li button:hover { opacity: 1; }
+.novel-plugin-hint { margin: 4px 0 0; font-size: 0.78rem; opacity: 0.55; }

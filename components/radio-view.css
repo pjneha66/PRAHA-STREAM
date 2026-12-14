@@ -1,0 +1,360 @@
+/*
+ * Radio — Nuvio's tonal-surface grammar: one quiet surface, a chip rail that
+ * scrolls rather than wraps, artwork-led cards with a live dot, and a bottom
+ * bar that stays put while the grid scrolls under it. Degrees of one accent,
+ * no second hue.
+ */
+
+.radio-view {
+  --radio-surface: color-mix(in srgb, currentColor 5%, transparent);
+  --radio-surface-strong: color-mix(in srgb, currentColor 9%, transparent);
+  --radio-line: color-mix(in srgb, currentColor 14%, transparent);
+  --radio-accent: #7c9cff;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px clamp(16px, 3vw, 34px) 96px;
+  min-height: 100%;
+}
+
+.radio-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.radio-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.radio-head p {
+  margin: 6px 0 0;
+  opacity: 0.66;
+  font-size: 0.86rem;
+  max-width: 52ch;
+}
+
+.radio-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  min-width: min(340px, 100%);
+  border-radius: 999px;
+  background: var(--radio-surface);
+  border: 1px solid var(--radio-line);
+}
+
+.radio-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.radio-search input:focus { outline: none; }
+
+.radio-search button {
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+/* The rail scrolls sideways instead of wrapping: a wrapping rail reflows the
+   grid under the pointer on every category change. */
+.radio-rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.radio-rail::-webkit-scrollbar { display: none; }
+
+.radio-chip {
+  flex: 0 0 auto;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--radio-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  opacity: 0.72;
+  cursor: pointer;
+  transition: background 140ms ease, opacity 140ms ease, border-color 140ms ease;
+}
+
+.radio-chip:hover { opacity: 1; background: var(--radio-surface); }
+
+.radio-chip.is-active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--radio-accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--radio-accent) 55%, transparent);
+}
+
+.radio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+  gap: 10px;
+}
+
+.radio-card {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border-radius: 16px;
+  background: var(--radio-surface);
+  border: 1px solid transparent;
+  overflow: hidden;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.radio-card:hover { background: var(--radio-surface-strong); }
+
+.radio-card.is-tuned {
+  border-color: color-mix(in srgb, var(--radio-accent) 55%, transparent);
+}
+
+.radio-card-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.radio-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--radio-surface-strong);
+  opacity: 0.9;
+}
+
+.radio-art img { width: 100%; height: 100%; object-fit: cover; }
+
+.radio-live {
+  position: absolute;
+  inset: auto 2px 2px auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.55rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: #d5372f;
+}
+
+.radio-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.radio-meta strong {
+  font-size: 0.88rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-meta small {
+  font-size: 0.74rem;
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-facts { opacity: 0.44 !important; }
+
+.radio-star {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  background: none;
+  border: 0;
+  color: inherit;
+  opacity: 0.4;
+  cursor: pointer;
+}
+
+.radio-star:hover { opacity: 0.85; }
+
+.radio-star.is-on {
+  opacity: 1;
+  color: var(--radio-accent);
+}
+
+.radio-star.is-on svg { fill: currentColor; }
+
+.radio-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.radio-status.is-error { opacity: 1; color: #ff8b83; }
+
+.radio-custom-bar form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.radio-custom-bar input {
+  flex: 1 1 240px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--radio-line);
+  background: var(--radio-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.radio-custom-bar button,
+.radio-add,
+.radio-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--radio-line);
+  background: var(--radio-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.radio-clear { align-self: flex-start; opacity: 0.7; }
+
+.radio-clear:hover { opacity: 1; }
+
+/* The bar is fixed so the grid keeps its place when a station is tuned. */
+.radio-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(760px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, #14161c 88%, transparent);
+  border: 1px solid var(--radio-line);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.42);
+  color: #f4f6fb;
+  backdrop-filter: blur(14px);
+}
+
+.radio-bar-art {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.radio-bar-art img { width: 100%; height: 100%; object-fit: cover; }
+
+.radio-bar-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.radio-bar-meta strong {
+  font-size: 0.86rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-bar-meta small {
+  font-size: 0.72rem;
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-bar button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: rgb(255 255 255 / 0.1);
+  color: inherit;
+  cursor: pointer;
+}
+
+.radio-bar button:hover { background: rgb(255 255 255 / 0.18); }
+
+.radio-bar input[type='range'] {
+  width: 96px;
+  accent-color: var(--radio-accent);
+}
+
+.spin { animation: radio-spin 900ms linear infinite; }
+
+@keyframes radio-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 640px) {
+  .radio-view { padding: 14px 12px 108px; }
+  .radio-grid { grid-template-columns: 1fr; }
+  .radio-bar input[type='range'] { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radio-chip,
+  .radio-card { transition: none; }
+  .spin { animation: none; }
+}

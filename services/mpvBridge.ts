@@ -45,7 +45,11 @@ export interface MpvPropertyEvent {
 export type MpvPropertyFormat = 'none' | 'string' | 'flag' | 'int64' | 'double';
 
 interface PrahaMpvPlugin {
-  initialize(options?: { hardwareDecoding?: boolean }): Promise<{ initialized: boolean }>;
+  initialize(options?: { hardwareDecoding?: boolean }): Promise<{
+    initialized: boolean;
+    /** Where the bundled user shaders were unpacked, for `glsl-shaders`. */
+    shaderDir?: string;
+  }>;
   destroy(): Promise<void>;
 
   attachSurface(options: MpvRect): Promise<{ attached: boolean }>;
@@ -98,6 +102,18 @@ interface PrahaMpvPlugin {
 export const PrahaMpv = registerPlugin<PrahaMpvPlugin>('PrahaMpv');
 
 /** True when Capacitor has a native implementation for the plugin. */
+/**
+ * The folder the native side unpacked the bundled shaders into, as `initialize`
+ * answered it. Empty until then, and on a build with no native player.
+ */
+let bundledShaderDir = '';
+
+export const setMpvShaderDir = (dir: string | undefined): void => {
+  bundledShaderDir = (dir || '').trim();
+};
+
+export const mpvShaderDir = (): string => bundledShaderDir;
+
 export function mpvAvailable(): boolean {
   return Capacitor.isPluginAvailable('PrahaMpv');
 }

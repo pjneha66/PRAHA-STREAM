@@ -1,4 +1,5 @@
 import { FILM_SOURCES, type FilmQuery, type FilmSource, type FoundStream } from './filmSources';
+import { pickTorrServerFileId } from './p2p/torrFilePick';
 import { torrServerController } from './p2p/torrServerController';
 import type { MediaItem, StreamResult } from '../types';
 
@@ -208,9 +209,15 @@ export async function resolveViaTorrServer(
       saveToDb: true,
     });
     const hash = String(info.hash || '').toLowerCase();
+    // `add` answers before the metadata does, so the file list has to be waited
+    // for: `file_stats[].id` is what `/stream` calls `index`, and it is not the
+    // addon's `fileIdx` (see `pickTorrServerFileId`). Without it this used to
+    // send the addon's number, which chose a different file altogether.
+    const files = await client.waitForFiles(hash);
+    const fileId = pickTorrServerFileId(files, { title: options.title, fileIdx: options.fileIdx });
     return {
       id: `torrserver:${hash || link}`,
-      url: client.streamUrl(hash || link, options.fileIdx ?? 1),
+      url: client.streamUrl(hash || link, fileId),
       title: options.title || info.title || 'TorrServer stream',
       sourceName: 'TorrServer (bundled)',
       sourceType: 'torrserver',

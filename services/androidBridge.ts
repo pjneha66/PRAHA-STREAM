@@ -806,9 +806,19 @@ export function base64ToBytes(value: string): Uint8Array {
  */
 export async function nativeFetchBytes(
   url: string,
-  options: { headers?: Record<string, string>; timeoutMs?: number } = {},
+  options: {
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+    /**
+     * The method, defaulting to GET. One caller needs another: MANGA Plus
+     * registers its device with a `PUT`, and its answer is protobuf — so the
+     * one fetch that carries bytes is also the one that must carry the verb.
+     */
+    method?: 'GET' | 'PUT' | 'POST';
+  } = {},
 ): Promise<NativeBytesResult> {
   const headers = options.headers || {};
+  const method = (options.method || 'GET').toUpperCase();
   const timeoutMs = options.timeoutMs ?? 20000;
   // Same SSRF gate as the text path: only absolute http(s) URLs are allowed.
   const nativeUrl = safeRemoteUrl(url);
@@ -823,7 +833,7 @@ export async function nativeFetchBytes(
   if (bridgeRpcAvailable() && nativeUrl) {
     const raw = await prahaRpc<string>(
       'httpRequest',
-      [nativeUrl, 'GET', JSON.stringify(headers), '', timeoutMs, true],
+      [nativeUrl, method, JSON.stringify(headers), '', timeoutMs, true],
       timeoutMs + 5000,
     ).catch(() => null);
     if (raw !== null && raw !== undefined) {
@@ -852,7 +862,7 @@ export async function nativeFetchBytes(
     try {
       const response = await CapacitorHttp.request({
         url: nativeUrl,
-        method: 'GET',
+        method,
         headers,
         responseType: 'arraybuffer',
         connectTimeout: timeoutMs,
@@ -883,7 +893,7 @@ export async function nativeFetchBytes(
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    const response = await fetch(url, { method, headers, signal: controller.signal });
     const responseHeaders: Record<string, string> = {};
     response.headers.forEach((value, key) => { responseHeaders[key.toLowerCase()] = value; });
     if (!response.ok) return { ok: false, status: response.status, bytes: null, headers: responseHeaders };

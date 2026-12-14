@@ -1,0 +1,171 @@
+/*
+ * The manga site roster — a disclosure, not a section of its own: it opens over
+ * the results rather than pushing them down, and every row fits one line so 264
+ * of them stay scannable.
+ */
+
+.manga-roster {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  overflow: hidden;
+}
+
+.manga-roster-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.manga-roster-toggle svg {
+  transition: transform 160ms ease;
+  opacity: 0.6;
+}
+
+.manga-roster.is-open .manga-roster-toggle svg { transform: rotate(180deg); }
+
+.manga-roster-toggle strong { font-weight: 650; }
+
+.manga-roster-toggle small {
+  margin-left: auto;
+  font-size: 0.76rem;
+  opacity: 0.55;
+}
+
+.manga-roster-body {
+  padding: 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: min(58vh, 520px);
+  overflow-y: auto;
+}
+
+.manga-roster-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  padding: 8px 0;
+  background: inherit;
+}
+
+.manga-roster-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.manga-roster-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.manga-roster-search input:focus { outline: none; }
+
+.manga-roster-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  opacity: 0.72;
+  cursor: pointer;
+}
+
+.manga-roster-group h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  opacity: 0.55;
+}
+
+.manga-roster-group h4 small { opacity: 0.7; }
+
+.manga-roster-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.manga-roster-group li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 0.79rem;
+  opacity: 0.55;
+}
+
+.manga-roster-group li.is-ported {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.manga-roster-group li strong {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.manga-roster-group li small {
+  font-size: 0.72rem;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.manga-roster-engine {
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+.manga-roster-group li.is-ported .manga-roster-engine { opacity: 0.85; }
+
+.manga-roster-empty {
+  margin: 0;
+  font-size: 0.82rem;
+  opacity: 0.6;
+}
+
+@media (max-width: 640px) {
+  .manga-roster-group li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .manga-roster-group li small { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manga-roster-toggle svg { transition: none; }
+}

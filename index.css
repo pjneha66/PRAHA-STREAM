@@ -3986,3 +3986,69 @@ html.player-vlc-active .app-shell,
   .reading-controls .filter-pills button { flex: 1; justify-content: center; }
   .reading-controls .books-external-link { flex-basis: 100%; justify-content: flex-start; min-height: 36px; }
 }
+
+/*
+ * The mini player.
+ *
+ * It is the same element with a class, never a second render tree: the stage
+ * keeps its session, its <video> and its native surface, and only its box
+ * changes. Unmounting it to shrink it would tear the stream down — the one
+ * thing the player must never do to change its size.
+ */
+.player-backdrop.is-mini {
+  inset: auto 14px 14px auto;
+  width: auto;
+  padding: 0;
+  background: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.player-backdrop.is-mini .player-modal.is-mini {
+  pointer-events: auto;
+  width: min(340px, 46vw);
+  height: auto;
+  max-height: none;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+}
+
+/* The header and the source rows have no room in a 340 px card; the stage
+   keeps the picture and the controls keep the bar. */
+.player-backdrop.is-mini .player-modal.is-mini .player-header { display: none; }
+
+.player-backdrop.is-mini .player-modal.is-mini .player-stage {
+  aspect-ratio: 16 / 9;
+  height: auto;
+}
+
+.player-backdrop.is-mini .player-modal.is-mini .playtorrio-bottom-bar {
+  position: static;
+  padding: 4px 8px 6px;
+}
+
+/* A card this size shows the bar and the transport, not the menus. */
+.player-backdrop.is-mini .player-modal.is-mini .mpv-menu,
+.player-backdrop.is-mini .player-modal.is-mini .mpv-top,
+.player-backdrop.is-mini .player-modal.is-mini .mpv-cast-row { display: none !important; }
+
+.modal-minimise {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.modal-minimise:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+
+@media (max-width: 640px) {
+  .player-backdrop.is-mini .player-modal.is-mini { width: min(280px, 62vw); }
+}

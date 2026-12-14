@@ -389,11 +389,135 @@ worker.onmessage = async (event) => {
  * comes from the adapter rather than from its own exports; a Vega provider's
  * script registers its modules on `__vega` and defines `getStreams` itself.
  */
+/**
+ * LNReader's libraries, for novel plugins.
+ *
+ * The surface is the one `docs/novel-plugins.md` documents, and it is built on
+ * `pluginHttp`, so a novel plugin leaves this device by the same single door a
+ * scraper does. `@libs/aes` and `fetchProto` throw on purpose: the reference
+ * throws too, and a half-implemented cipher is worse than a clear failure.
+ */
+interface NovelStore {
+  set: (key: string, value: unknown) => void;
+  get: (key: string) => unknown;
+  delete: (key: string) => boolean;
+  getAllKeys: () => string[];
+  clearAll: () => void;
+}
+
+function novelLib(name: string, store: NovelStore): unknown {
+  switch (name) {
+    case 'cheerio':
+    case 'cheerio-without-node-native':
+    case 'react-native-cheerio':
+      return cheerio;
+    case '@libs/fetch':
+      return {
+        fetchApi: async (url: string, init: Record<string, any> = {}) => {
+          const answer = await pluginHttp(url, {
+            method: init.method || 'GET',
+            headers: init.headers,
+            body: init.body,
+            timeout: init.timeout,
+          });
+          const status = Number(answer.status) || 0;
+          const text = String(answer.text ?? '');
+          return {
+            ok: status >= 200 && status < 300,
+            status,
+            url: String(answer.url ?? url),
+            headers: (answer.headers ?? {}) as Record<string, string>,
+            text: async () => text,
+            json: async () => JSON.parse(text) as unknown,
+            arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+            bytes: async () => new TextEncoder().encode(text),
+            blob: async () => new Blob([text]),
+          };
+        },
+        fetchText: async (url: string, init: Record<string, any> = {}, encoding?: string) => {
+          const answer = await pluginHttp(url, {
+            method: init.method || 'GET',
+            headers: init.headers,
+            body: init.body,
+            timeout: init.timeout,
+          });
+          void encoding;
+          return String(answer.text ?? '');
+        },
+        fetchProto: () => {
+          throw new Error('fetchProto is not supported in this runtime.');
+        },
+      };
+    case '@libs/storage':
+      return { storage: store, localStorage: store, sessionStorage: store };
+    case '@libs/novelStatus':
+      return {
+        NovelStatus: {
+          Unknown: 'Unknown', Ongoing: 'Ongoing', Completed: 'Completed',
+          Licensed: 'Licensed', PublishingFinished: 'Publishing Finished',
+          Cancelled: 'Cancelled', OnHiatus: 'On Hiatus',
+        },
+      };
+    case '@libs/filterInputs':
+      return {
+        FilterTypes: {
+          TextInput: 'Text', Picker: 'Picker', CheckboxGroup: 'Checkbox',
+          Switch: 'Switch', ExcludableCheckboxGroup: 'XCheckbox',
+        },
+      };
+    case '@libs/isAbsoluteUrl':
+    case '@/types/constants':
+      return {
+        isUrlAbsolute: (url: string) => /^https?:\/\//i.test(String(url ?? '')),
+        defaultCover: '',
+        NovelStatus: { Unknown: 'Unknown', Ongoing: 'Ongoing', Completed: 'Completed' },
+        FilterTypes: { TextInput: 'Text', Picker: 'Picker', CheckboxGroup: 'Checkbox' },
+      };
+    case '@libs/defaultCover':
+      return { defaultCover: '' };
+    case '@libs/utils':
+      return {
+        sleep: (ms: number) => new Promise((resolve) => setTimeout(resolve, Number(ms) || 0)),
+        parseDate: (value: string) => {
+          const date = new Date(String(value ?? ''));
+          return Number.isNaN(date.getTime()) ? new Date(0) : date;
+        },
+      };
+    case '@libs/pluginError':
+      return {
+        PluginError: Error,
+        createPluginError: (message: string) => new Error(String(message ?? '')),
+        httpError: (status: number) => new Error(`HTTP ${status}`),
+        checkResponse: (response: { ok?: boolean; status?: number }) => {
+          if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 0}`);
+          return response;
+        },
+        isChallengeHtml: () => false,
+        assertNoChallenge: () => undefined,
+      };
+    case '@libs/proseMirrorToHtml':
+      return {
+        proseMirrorToHtml: (doc: unknown) => (typeof doc === 'string' ? doc : ''),
+      };
+    case '@libs/aes':
+      return {
+        decrypt: () => { throw new Error('@libs/aes is not supported in this runtime.'); },
+        encrypt: () => { throw new Error('@libs/aes is not supported in this runtime.'); },
+      };
+    case 'urlencode':
+      return { encode: encodeURIComponent, decode: decodeURIComponent };
+    default:
+      return undefined;
+  }
+}
+
 async function runPluginJob(payload: {
   code: string;
   query: Record<string, unknown>;
-  kind: 'plugin' | 'scraper' | 'vega';
+  kind: 'plugin' | 'scraper' | 'vega' | 'novel';
   name?: string;
+  /** A novel plugin's own store, as the main thread kept it last run. */
+  storage?: Record<string, unknown>;
   /** Ask this global instead of `getStreams` (a catalog page, a title's details). */
   entry?: string;
   /**
@@ -404,6 +528,22 @@ async function runPluginJob(payload: {
    */
   args?: unknown[];
 }): Promise<void> {
+  // A novel plugin's own store: the main thread hands over what it kept, and
+  // this collects what the plugin changed. `storage.set/get` are synchronous
+  // here because they only touch this map; the round trip happens at the ends.
+  const novelStore = new Map<string, unknown>(Object.entries(payload.storage ?? {}).slice(0, 256));
+  const novelStorage = {
+    set: (key: string, value: unknown) => {
+      const text = JSON.stringify(value ?? null) ?? 'null';
+      if (text.length > 64 * 1024 || novelStore.size >= 256) return;
+      novelStore.set(String(key), value);
+    },
+    get: (key: string) => novelStore.get(String(key)),
+    delete: (key: string) => novelStore.delete(String(key)),
+    getAllKeys: () => [...novelStore.keys()],
+    clearAll: () => novelStore.clear(),
+  };
+
   const log: string[] = [];
   const capture = (...parts: unknown[]) => {
     const line = parts.map((p) => (typeof p === 'string' ? p : safeString(p))).join(' ');
@@ -441,7 +581,7 @@ async function runPluginJob(payload: {
       if (['cheerio', 'cheerio-without-node-native', 'react-native-cheerio'].includes(name)) return cheerio;
       if (name === 'crypto-js') return CryptoJS;
       if (name === 'axios') return axios;
-      throw new Error(`Cannot find module '${name}'`);
+      return novelLib(name, novelStorage) ?? (() => { throw new Error(`Cannot find module '${name}'`); })();
     };
 
     // A scraper list's script calls `__scrapers.load(...)` and then exposes the
@@ -489,7 +629,7 @@ async function runPluginJob(payload: {
         clonable = JSON.parse(JSON.stringify(clonable, (_key, item: unknown) =>
           (item instanceof Promise || typeof item === 'function') ? null : item));
       }
-      worker.postMessage({ type: 'plugin-done', ok: true, value: clonable, log });
+      worker.postMessage({ type: 'plugin-done', ok: true, value: clonable, log, storage: Object.fromEntries(novelStore) });
       return;
     }
     const getStreams = exported.getStreams || context.localGetStreams || scope.getStreams;
@@ -497,7 +637,7 @@ async function runPluginJob(payload: {
       throw new Error('This plugin does not define getStreams().');
     }
     const streams = await getStreams(payload.query);
-    worker.postMessage({ type: 'plugin-done', ok: true, streams: streams || [], log });
+    worker.postMessage({ type: 'plugin-done', ok: true, streams: streams || [], log, storage: Object.fromEntries(novelStore) });
   } catch (error) {
     worker.postMessage({
       type: 'plugin-done',

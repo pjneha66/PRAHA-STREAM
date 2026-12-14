@@ -1,0 +1,290 @@
+/*
+ * My library — the same tonal-surface language as the Radio and Shorts tabs:
+ * one quiet surface per card, a chip rail that scrolls rather than wraps, and
+ * artwork that carries the colour. Nothing here paints a second accent hue.
+ */
+
+.library-view {
+  --library-surface: color-mix(in srgb, currentColor 5%, transparent);
+  --library-surface-strong: color-mix(in srgb, currentColor 9%, transparent);
+  --library-line: color-mix(in srgb, currentColor 13%, transparent);
+  --library-accent: #7c9cff;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.library-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.library-head h1 {
+  margin: 6px 0 0;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.library-head p {
+  margin: 6px 0 0;
+  max-width: 54ch;
+  font-size: 0.86rem;
+  opacity: 0.66;
+}
+
+.library-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.library-count {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+/* The rail scrolls sideways: a wrapping rail reflows the grid under the
+   pointer every time a tab is picked. */
+.library-rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--library-line);
+  scrollbar-width: none;
+}
+
+.library-rail::-webkit-scrollbar { display: none; }
+
+.library-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 12px 12px 0 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  opacity: 0.62;
+  cursor: pointer;
+  transition: background 140ms ease, opacity 140ms ease, border-color 140ms ease;
+}
+
+.library-chip:hover { opacity: 0.95; background: var(--library-surface); }
+
+.library-chip.is-active {
+  opacity: 1;
+  border-bottom-color: var(--library-accent);
+  background: color-mix(in srgb, var(--library-accent) 12%, transparent);
+}
+
+.library-chip small {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+/* The status and collection filters are chips too, one step smaller: they
+   filter a list rather than switch a section. */
+.library-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.library-chip-sm {
+  padding: 6px 12px;
+  border: 1px solid var(--library-line);
+  border-radius: 999px;
+  margin-bottom: 0;
+  font-size: 0.78rem;
+}
+
+.library-chip-sm.is-active {
+  border-color: color-mix(in srgb, var(--library-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--library-accent) 18%, transparent);
+}
+
+.library-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--library-line);
+}
+
+.library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.library-toolbar .source-select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.library-toolbar input,
+.library-toolbar select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--library-line);
+  background: var(--library-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+/* A card's own surface: the artwork stays the loudest thing in it. */
+.library-card-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.library-assign {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--library-line);
+  background: var(--library-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.74rem;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.library-card-wrap:hover .library-assign,
+.library-card-wrap:focus-within .library-assign { opacity: 0.85; }
+
+/* Reading rows: a cover, the title, and what kind of thing it is. */
+.library-reading-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library-reading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--library-surface);
+}
+
+.library-reading-row:hover { background: var(--library-surface-strong); }
+
+.library-reading-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.library-reading-cover {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 56px;
+  flex: 0 0 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--library-surface-strong);
+}
+
+.library-reading-cover img { width: 100%; height: 100%; object-fit: cover; }
+
+.library-reading-open span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.library-reading-open strong {
+  font-size: 0.88rem;
+  font-weight: 620;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-reading-open small {
+  font-size: 0.74rem;
+  opacity: 0.55;
+}
+
+.library-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 44px 20px;
+  border-radius: 18px;
+  border: 1px dashed var(--library-line);
+  background: var(--library-surface);
+  text-align: center;
+}
+
+.library-empty > span {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--library-surface-strong);
+  opacity: 0.85;
+}
+
+.library-empty h2 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+}
+
+.library-empty p {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 0.86rem;
+  opacity: 0.66;
+}
+
+@media (max-width: 640px) {
+  .library-head-actions { width: 100%; justify-content: space-between; }
+  .library-assign { opacity: 0.85; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-chip,
+  .library-assign { transition: none; }
+}

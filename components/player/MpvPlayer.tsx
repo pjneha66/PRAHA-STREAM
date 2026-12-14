@@ -22,6 +22,13 @@ import { getTheme, PLAYBACK_SPEEDS } from './themes';
 import { useMpvEngine } from './useMpvEngine';
 import { mediaErrorMessage, MAX_STALL_RETRIES } from './recovery';
 import './mpv-player.css';
+import {
+  DEFAULT_SUBTITLE_STYLE, PLAYER_SHADERS, SUBTITLE_DELAY_STEP, SUBTITLE_STYLE_LIMITS,
+  chapterAt, chapterMarks, clampSubtitleDelay, clampSubtitleStyle, formatRefreshMatch,
+  formatSubtitleDelay, refreshRateFor, shaderChain, stepSubtitleDelay, subtitleStyleProperties,
+  type PlayerChapter, type PlayerShaderId, type SubtitleStyle,
+} from '../../services/playerExtras';
+import { mpvShaderDir } from '../../services/mpvBridge';
 
 type MenuId = 'speed' | 'quality' | 'audio' | 'subs' | 'dub' | 'settings' | 'help' | null;
 
@@ -139,6 +146,16 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const seekRef = useRef<HTMLDivElement | null>(null);
+  // ── The six extras ──
+  // Chapter marks, a subtitle delay and style, a shader chain and the display's
+  // rate. Each one is a value the player already knows how to apply; the state
+  // here only remembers what the viewer picked, so a restart keeps it.
+  const [chapters, setChapters] = useState<PlayerChapter[]>([]);
+  const [subtitleDelay, setSubtitleDelay] = useState(0);
+  const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
+  const [shaders, setShaders] = useState<PlayerShaderId[]>([]);
+  const [matchRefreshRate, setMatchRefreshRate] = useState(false);
+  const [frameRate, setFrameRate] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const hideTimer = useRef<number | null>(null);
   const longPressTimer = useRef<number | null>(null);
@@ -373,6 +390,60 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
     levels, currentLevel, audioTracks, currentAudio, textTracks, currentText, stats, loop, canCast,
     nativeActive,
   } = engine;
+
+  /**
+   * Chapters and the frame rate arrive with the media, not with the rewrite:
+   * libmpv knows both only after it has the file's metadata, so both are asked
+   * for once playback starts and re-asked when the source changes.
+   */
+  useEffect(() => {
+    if (!playing) return;
+    let active = true;
+    void Promise.resolve(engine.getChapters?.() ?? []).then((list) => { if (active) setChapters(list); });
+    void Promise.resolve(engine.getPlaybackInfo?.() ?? null).then((info) => {
+      if (!active || !info) return;
+      setFrameRate(info.fps);
+      // A refresh rate the panel can show evenly, and the same one again when
+      // the viewer turns matching off: leaving the display at 24 Hz for the
+      // rest of the session would judder every 60 fps channel after it.
+      if (matchRefreshRate && info.fps > 0) {
+        void engine.setRefreshRate?.(refreshRateFor(info.fps) ?? 0);
+      }
+    });
+    return () => { active = false; };
+    // `effectiveUrl` is the source: a new one is a new file with its own list.
+  }, [playing, effectiveUrl, engine, matchRefreshRate]);
+
+  /** The marks on the bar, recomputed only when the list or the length moves. */
+  const marks = useMemo(() => chapterMarks(chapters, duration), [chapters, duration]);
+  const chapterNow = useMemo(() => chapterAt(chapters, currentTime), [chapters, currentTime]);
+
+  const shiftSubtitle = useCallback((direction: 1 | -1) => {
+    setSubtitleDelay((delay) => {
+      const next = stepSubtitleDelay(delay, direction);
+      void engine.setSubtitleDelay?.(next);
+      flash(`Subtitles ${formatSubtitleDelay(next)}`);
+      return next;
+    });
+  }, [engine]);
+
+  const applySubtitleStyle = useCallback((next: SubtitleStyle) => {
+    const clamped = clampSubtitleStyle(next);
+    setSubtitleStyle(clamped);
+    void engine.setProperties?.(subtitleStyleProperties(clamped));
+  }, [engine]);
+
+  const toggleShader = useCallback((id: PlayerShaderId) => {
+    setShaders((current) => {
+      const next = current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id];
+      // The folder the native side unpacked the shaders into (`initialize`
+      // answers it); a chain of bare names would be a path mpv cannot open.
+      const dir = mpvShaderDir();
+      const chain = dir ? shaderChain(next, (file) => `${dir}/${file}`) : undefined;
+      void engine.setProperties?.({ 'glsl-shaders': chain ?? '' });
+      return next;
+    });
+  }, [engine]);
 
   const toggleAspectFit = useCallback(() => {
     setAspectFit((curr) => {
@@ -1087,6 +1158,14 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
                   style={{ left: `${Math.min(100, (seg.start / duration) * 100)}%`, width: `${Math.min(100, ((seg.end - seg.start) / duration) * 100)}%` }}
                 />
               ))}
+              {duration > 0 && marks.map((mark) => (
+                <span
+                  key={`${mark.start}`}
+                  className="mpv-seek-chapter"
+                  style={{ left: `${mark.percent}%` }}
+                  title={`${mark.title} · ${formatTime(mark.start)}`}
+                />
+              ))}
               <span className="played" style={{ width: `${progressRatio * 100}%` }} />
             </div>
             <span className="mpv-seek-handle" style={{ left: `${progressRatio * 100}%` }} />
@@ -1452,6 +1531,95 @@ const MpvPlayer: React.FC<MpvPlayerProps> = ({
                 {settings.skipIntro ? <Check size={13} /> : null}
               </button>
             </label>
+            <div className="mpv-extras">
+              <span className="mpv-extras-title">Subtitles{chapterNow.current ? ` · ${chapterNow.current.title}` : ''}</span>
+              <div className="mpv-delay-row">
+                <button className="mpv-chip" onClick={() => shiftSubtitle(-1)} aria-label="Subtitles earlier">−</button>
+                <span className="mpv-delay-value">{formatSubtitleDelay(subtitleDelay)}</span>
+                <button className="mpv-chip" onClick={() => shiftSubtitle(1)} aria-label="Subtitles later">+</button>
+                <button
+                  className="mpv-chip"
+                  onClick={() => { setSubtitleDelay(0); void engine.setSubtitleDelay?.(0); flash('Subtitles 0.0 s'); }}
+                  disabled={subtitleDelay === 0}
+                >
+                  Reset
+                </button>
+              </div>
+              <label>
+                <span>Text size {subtitleStyle.fontSize}</span>
+                <input
+                  type="range"
+                  min={SUBTITLE_STYLE_LIMITS.fontSize.min}
+                  max={SUBTITLE_STYLE_LIMITS.fontSize.max}
+                  step={SUBTITLE_STYLE_LIMITS.fontSize.step}
+                  value={subtitleStyle.fontSize}
+                  onChange={(event) => applySubtitleStyle({ ...subtitleStyle, fontSize: Number(event.target.value) })}
+                />
+              </label>
+              <label>
+                <span>Outline {subtitleStyle.borderSize.toFixed(1)}</span>
+                <input
+                  type="range"
+                  min={SUBTITLE_STYLE_LIMITS.borderSize.min}
+                  max={SUBTITLE_STYLE_LIMITS.borderSize.max}
+                  step={SUBTITLE_STYLE_LIMITS.borderSize.step}
+                  value={subtitleStyle.borderSize}
+                  onChange={(event) => applySubtitleStyle({ ...subtitleStyle, borderSize: Number(event.target.value) })}
+                />
+              </label>
+              <label>
+                <span>Background {Math.round(subtitleStyle.background * 100)}%</span>
+                <input
+                  type="range"
+                  min={SUBTITLE_STYLE_LIMITS.background.min}
+                  max={SUBTITLE_STYLE_LIMITS.background.max}
+                  step={SUBTITLE_STYLE_LIMITS.background.step}
+                  value={subtitleStyle.background}
+                  onChange={(event) => applySubtitleStyle({ ...subtitleStyle, background: Number(event.target.value) })}
+                />
+              </label>
+              <label className="mpv-toggle">
+                <span>Bold subtitles</span>
+                <button role="switch" aria-checked={subtitleStyle.bold} onClick={() => applySubtitleStyle({ ...subtitleStyle, bold: !subtitleStyle.bold })}>
+                  {subtitleStyle.bold ? <Check size={13} /> : null}
+                </button>
+              </label>
+              <label className="mpv-toggle">
+                <span>Force style over ASS</span>
+                <button role="switch" aria-checked={subtitleStyle.overrideAss} onClick={() => applySubtitleStyle({ ...subtitleStyle, overrideAss: !subtitleStyle.overrideAss })}>
+                  {subtitleStyle.overrideAss ? <Check size={13} /> : null}
+                </button>
+              </label>
+
+              <span className="mpv-extras-title">Picture</span>
+              {PLAYER_SHADERS.map((shader) => (
+                <label key={shader.id} className="mpv-toggle">
+                  <span>{shader.name}</span>
+                  <button role="switch" aria-checked={shaders.includes(shader.id)} onClick={() => toggleShader(shader.id)}>
+                    {shaders.includes(shader.id) ? <Check size={13} /> : null}
+                  </button>
+                </label>
+              ))}
+              <label className="mpv-toggle">
+                <span>
+                  Match refresh rate
+                  {frameRate > 0 && formatRefreshMatch(frameRate) ? ` · ${formatRefreshMatch(frameRate)}` : ''}
+                </span>
+                <button
+                  role="switch"
+                  aria-checked={matchRefreshRate}
+                  onClick={() => {
+                    const next = !matchRefreshRate;
+                    setMatchRefreshRate(next);
+                    void engine.setRefreshRate?.(next ? refreshRateFor(frameRate) ?? 0 : 0);
+                    flash(next ? 'Refresh rate matched' : 'Refresh rate released');
+                  }}
+                >
+                  {matchRefreshRate ? <Check size={13} /> : null}
+                </button>
+              </label>
+            </div>
+
             <label className="mpv-toggle">
               <span>Touch gestures</span>
               <button role="switch" aria-checked={settings.gestures} onClick={() => onSettingsChange({ gestures: !settings.gestures })}>

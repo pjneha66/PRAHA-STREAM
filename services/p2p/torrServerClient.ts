@@ -1,4 +1,5 @@
 import { nativeFetchText } from '../androidBridge';
+import type { TorrServerFileStat } from './torrFilePick';
 import type { TorrServerSettings } from './torrServerSettings';
 
 /**
@@ -17,7 +18,12 @@ export interface TorrentInfo {
   data?: string;
   size?: number;
   stat?: Record<string, unknown>;
-  files?: Array<Record<string, unknown>>;
+  /**
+   * Present once TorrServer has the torrent's metadata. `add` answers before
+   * that (`GET /torrents` starts `GotInfo()` in the background), so the list
+   * can be missing straight after an add — see `waitForFiles`.
+   */
+  file_stats?: TorrServerFileStat[];
   [key: string]: unknown;
 }
 
@@ -163,6 +169,35 @@ export class TorrServerClient {
     await this.post('/torrents', { action: 'set', hash, ...fields });
   }
 
+  /**
+   * The torrent's files, once TorrServer has its metadata.
+   *
+   * `POST /torrents action=add` answers before the metadata arrives: the
+   * handler starts `GotInfo()` in a goroutine and returns the status it has,
+   * which carries no `file_stats` yet. `/stream` waits for that metadata
+   * itself, so waiting here moves the wait rather than adding one — and here
+   * it is needed, because the `index` the stream request carries has to be
+   * chosen from that list (see `pickTorrServerFileId`).
+   *
+   * Resolves with an empty list when the metadata never arrives, so a dead
+   * magnet fails at the stream request instead of hanging here forever.
+   */
+  async waitForFiles(hash: string, timeoutMs = 15000, intervalMs = 500): Promise<TorrServerFileStat[]> {
+    const deadline = Date.now() + timeoutMs;
+    let info: TorrentInfo | null = null;
+    for (;;) {
+      try {
+        info = await this.getTorrent(hash);
+      } catch {
+        info = null;
+      }
+      const files = info?.file_stats;
+      if (Array.isArray(files) && files.length) return files;
+      if (Date.now() >= deadline) return [];
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+
   async getSettings(): Promise<TorrServerSettings> {
     const result = await this.post<TorrServerSettings>('/settings', { action: 'get' });
     if (result && typeof result === 'object') return result;
@@ -177,14 +212,20 @@ export class TorrServerClient {
     await this.post('/settings', { action: 'def' });
   }
 
-  /** Direct sequential stream URL for a torrent file index (1-based). */
-  streamUrl(hashOrLink: string, fileIndex = 1): string {
-    const index = fileIndex > 0 ? fileIndex : 1;
-    const query = new URLSearchParams({
-      link: hashOrLink,
-      index: String(index),
-      play: '',
-    });
+  /**
+   * Direct sequential stream URL for one file of a torrent.
+   *
+   * `fileId` is a `file_stats[].id` — 1-based, in path order — which is not
+   * the number an addon's `fileIdx` carries; `pickTorrServerFileId` converts
+   * one to the other. Left out, no `index` is sent: TorrServer picks the only
+   * file of a single-file torrent itself (`len(tor.Files()) == 1`), and
+   * answers a multi-file one with "index is empty or wrong" instead of
+   * playing an arbitrary file.
+   */
+  streamUrl(hashOrLink: string, fileId?: number): string {
+    const query = new URLSearchParams({ link: hashOrLink });
+    if (typeof fileId === 'number' && fileId > 0) query.set('index', String(fileId));
+    query.set('play', '');
     return this.url(`/stream?${query.toString()}`);
   }
 }

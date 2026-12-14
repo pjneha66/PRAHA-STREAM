@@ -7,7 +7,8 @@ import type { SankaTitle } from './sankaService';
 * manga surface (AnymeX manga extensions, Sora manga modules); the extension
 * an item belongs to travels in its id prefix, resolved at open time.
 */
-export type MangaSource = 'WeebCentral' | 'MangaDex' | 'Kotatsu' | 'Extensions';
+/** `Vyse` reads one site of VyseTV's own roster through `services/mangaEngines.ts`. */
+export type MangaSource = 'WeebCentral' | 'MangaDex' | 'Kotatsu' | 'Extensions' | 'Vyse';
 
 export type ReadingEntry =
   | { kind: 'books'; item: BookItem }

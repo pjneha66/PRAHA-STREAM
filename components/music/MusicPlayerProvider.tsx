@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLyrics, activeLyricIndex, type LyricsData, type SyncedLyricLine } from '../../services/music/lyricsService';
 import { OctaveMusicService, type MusicTrack } from '../../services/musicService';
+import { readRadioState, stopRadio } from '../../services/radioPlayback';
 
 /**
  * SimpMusic-style persistent audio player. Lives at App level so music keeps
@@ -359,6 +360,9 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const playTrack = useCallback((track: MusicTrack, nextQueue?: MusicTrack[]) => {
+    // One thing plays at a time: a live station gives way to the song. Only
+    // when radio is tuned, so an idle radio never publishes a state change.
+    if (readRadioState().station) stopRadio();
     setCurrentTrack(track);
     if (nextQueue && nextQueue.length) {
       setQueue(nextQueue);

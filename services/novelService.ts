@@ -11,8 +11,8 @@ export const NOVEL_SOURCES = {
 export type NovelSource = keyof typeof NOVEL_SOURCES;
 /** Ecosystem novels (Sora novel modules) carry `ecoKey` instead of `source`:
  * their chapters are read through the reading facade, not loadNovelText. */
-export type Novel = { title: string; url: string; source?: NovelSource; ecoKey?: string; cover?: string; author?: string };
-export type NovelChapter = { title: string; url: string; source?: NovelSource; ecoKey?: string };
+export type Novel = { title: string; url: string; source?: NovelSource; ecoKey?: string; pluginKey?: string; cover?: string; author?: string };
+export type NovelChapter = { title: string; url: string; source?: NovelSource; ecoKey?: string; pluginKey?: string };
 
 const standardBookPath = /^\/ebooks\/[\w-]+\/[\w-]+(?:\/[\w-]+)?$/;
 const standardChapterPath = /^\/ebooks\/[\w-]+\/[\w-]+(?:\/[\w-]+)?\/text\/[\w-]+$/;

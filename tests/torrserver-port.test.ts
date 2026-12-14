@@ -119,12 +119,21 @@ describe('TorrServer REST client', () => {
     });
   });
 
-  it('builds a 1-based stream URL with the play flag', () => {
-    const url = new URL(client.streamUrl('abc', 0));
+  it('builds a stream URL from a file_stats id, and omits the index without one', () => {
+    const url = new URL(client.streamUrl('abc', 7));
     expect(url.pathname).toBe('/stream');
     expect(url.searchParams.get('link')).toBe('abc');
-    expect(url.searchParams.get('index')).toBe('1');
+    // `file_stats[].id` is 1-based and numbered in path order, so it is passed
+    // through untouched: an addon's `fileIdx` counts a different order and is
+    // converted by `pickTorrServerFileId`, never forwarded.
+    expect(url.searchParams.get('index')).toBe('7');
     expect(url.searchParams.has('play')).toBe(true);
+
+    // No file picked: send no `index` at all. TorrServer then picks the only
+    // file of a single-file torrent itself, and answers a multi-file one with
+    // "index is empty or wrong" instead of playing an arbitrary file.
+    const bare = new URL(client.streamUrl('abc'));
+    expect(bare.searchParams.has('index')).toBe(false);
   });
 });
 

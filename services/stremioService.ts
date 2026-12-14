@@ -302,10 +302,19 @@ export async function findStremioSubtitles(
   const eligible = addons.filter((addon) => addon.enabled && supportsResource(addon, 'subtitles', media.type, baseId));
   if (!eligible.length) return [];
 
-  const hints = (stream?.behaviorHints || {}) as { videoHash?: string; videoSize?: number };
+  // `videoHash`, `videoSize` and `filename` are the three hints the Stremio
+  // protocol says a stream carries "to identify correct subtitles" — all of them
+  // live in `behaviorHints`. Without `filename` an addon can only match by hash,
+  // and a torrent whose hash the addon does not know then gets no subtitles.
+  const hints = (stream?.behaviorHints || {}) as {
+    videoHash?: string;
+    videoSize?: number;
+    filename?: string;
+  };
   const extras: string[] = [];
   if (hints.videoHash) extras.push(`videoHash=${encodeURIComponent(String(hints.videoHash))}`);
   if (hints.videoSize) extras.push(`videoSize=${encodeURIComponent(String(hints.videoSize))}`);
+  if (hints.filename) extras.push(`filename=${encodeURIComponent(String(hints.filename))}`);
   const suffix = extras.length ? `/${extras.join('&')}` : '';
 
   const jobs = eligible.map(async (addon) => {

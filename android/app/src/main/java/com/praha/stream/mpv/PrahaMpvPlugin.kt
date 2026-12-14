@@ -160,10 +160,45 @@ class PrahaMpvPlugin : Plugin() {
                     // element before `initialize` on a cold start.
                     attachPlayerSurfaces(created)
                 }
-                call.resolve(JSObject().put("initialized", player != null))
+                call.resolve(
+                    JSObject()
+                        .put("initialized", player != null)
+                        // The folder the chain must name: libmpv reads paths, and
+                        // an asset inside the APK has no path of its own.
+                        .put("shaderDir", installBundledShaders()),
+                )
             } catch (e: Throwable) {
                 call.reject("Could not initialise mpv: ${e.message}")
             }
+        }
+    }
+
+    /**
+     * Copies the bundled user shaders out of the APK once, and answers the
+     * folder they land in.
+     *
+     * `glsl-shaders` takes a path on disk, and `assets/…` inside the APK is not
+     * one: libmpv opens with plain file I/O and cannot read the archive. The
+     * copy is idempotent — a file of the same length is left alone, so an
+     * upgrade that ships a new shader still replaces it — and the folder is
+     * recreated if the system cleared the cache.
+     */
+    private fun installBundledShaders(): String {
+        val folder = java.io.File(context.filesDir, "shaders")
+        try {
+            if (!folder.exists() && !folder.mkdirs()) return ""
+            val assets = context.assets
+            val names = assets.list("public/shaders") ?: return folder.absolutePath
+            for (name in names) {
+                if (!name.endsWith(".hook")) continue
+                val target = java.io.File(folder, name)
+                val bundled = assets.open("public/shaders/" + name).use { it.readBytes() }
+                if (target.exists() && target.length() == bundled.size.toLong()) continue
+                java.io.FileOutputStream(target).use { it.write(bundled) }
+            }
+            return folder.absolutePath
+        } catch (e: Throwable) {
+            return ""
         }
     }
 
@@ -666,6 +701,93 @@ class PrahaMpvPlugin : Plugin() {
                 call.resolve(JSObject().put("tracks", tracks))
             } catch (e: Throwable) {
                 call.reject("Could not read tracks: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * The media's chapters, from libmpv's `chapter-list`.
+     *
+     * Read node by node like `getTracks`: `chapter-list` is a node list, not a
+     * string, and `getProperty` answers strings only. A file with no chapters
+     * answers an empty list, which is what the bar needs to draw nothing.
+     */
+    @PluginMethod
+    fun getChapters(call: PluginCall) {
+        runOnMpvThread {
+            try {
+                val mpv = player ?: run {
+                    call.reject("Call initialize first.")
+                    return@runOnMpvThread
+                }
+                val count = mpv.getInt("chapter-list/count") ?: 0
+                val chapters = com.getcapacitor.JSArray()
+                for (index in 0 until count) {
+                    chapters.put(
+                        JSObject()
+                            .put("title", mpv.getString("chapter-list/" + index + "/title") ?: "")
+                            .put("time", mpv.getString("chapter-list/" + index + "/time")?.toDoubleOrNull() ?: 0.0),
+                    )
+                }
+                call.resolve(JSObject().put("chapters", chapters))
+            } catch (e: Throwable) {
+                call.reject("Could not read chapters: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * The video's own frame rate and length, for refresh-rate matching and for
+     * a seek bar that knows where the end is before its first event.
+     */
+    @PluginMethod
+    fun getPlaybackInfo(call: PluginCall) {
+        runOnMpvThread {
+            try {
+                val mpv = player ?: run {
+                    call.reject("Call initialize first.")
+                    return@runOnMpvThread
+                }
+                call.resolve(
+                    JSObject()
+                        .put("fps", mpv.getString("container-fps")?.toDoubleOrNull() ?: 0.0)
+                        .put("duration", mpv.getString("duration")?.toDoubleOrNull() ?: 0.0)
+                        .put("width", mpv.getInt("width") ?: 0)
+                        .put("height", mpv.getInt("height") ?: 0),
+                )
+            } catch (e: Throwable) {
+                call.reject("Could not read playback info: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Asks the display to run at a rate, so the panel refreshes in step with
+     * the film instead of dropping every other frame of it.
+     *
+     * `preferredRefreshRate` only states a preference: the system keeps its own
+     * mode list and picks the nearest one it has, and a panel that offers no
+     * such mode simply stays where it is. A rate of 0 hands the choice back.
+     */
+    @PluginMethod
+    fun setRefreshRate(call: PluginCall) {
+        val hz = call.getDouble("hz") ?: 0.0
+        if (hz < 0.0 || hz > 240.0) {
+            call.reject("A refresh rate must be between 0 and 240 Hz.")
+            return
+        }
+        activity.runOnUiThread {
+            try {
+                val window = activity.window ?: run {
+                    call.reject("This activity has no window.")
+                    return@runOnUiThread
+                }
+                val attributes = window.attributes
+                attributes.preferredRefreshRate = hz.toFloat()
+                window.attributes = attributes
+                call.resolve(JSObject().put("hz", hz))
+            } catch (e: Throwable) {
+                call.reject("Could not set the refresh rate: ${e.message}")
             }
         }
     }

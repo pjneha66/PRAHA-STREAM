@@ -83,7 +83,7 @@ beforeEach(() => {
 });
 
 describe('audiobook port · source URLs', () => {
-  it('builds the exact URL for all 8 sources, with Referer + desktop UA', async () => {
+  it('builds the exact URL for all 9 sources, with Referer + desktop UA', async () => {
     harness.handler = (url) => {
       if (url.startsWith('https://search.audionestapp.com/')) {
         return { ok: true, status: 200, data: JSON.stringify({ hits: [] }) };
@@ -101,14 +101,16 @@ describe('audiobook port · source URLs', () => {
     expect(getUrls).toContain(`https://audiozaic.com/?s=${ENCODED_QUERY}`);
     expect(getUrls).toContain(`https://audioaz.com/en/search?q=${ENCODED_QUERY}`);
     expect(getUrls).toContain(`https://audiobooks4soul.com/?s=${ENCODED_QUERY}`);
-    expect(getUrls).toHaveLength(7);
+    // LibriVox narrows on the first word only, as a prefix match.
+    expect(getUrls).toContain('https://librivox.org/api/feed/audiobooks/?format=json&title=%5EThe&limit=20');
+    expect(getUrls).toHaveLength(8);
 
     const audionest = harness.calls.find((call) => call.url === 'https://search.audionestapp.com/indexes/trackfiles/search');
     expect(audionest?.options.method).toBe('POST');
     expect(JSON.parse(audionest?.options.body ?? '{}')).toEqual({ q: QUERY, limit: 30 });
 
-    // Exactly one request per source: 7 GETs + 1 POST, nothing duplicated.
-    expect(harness.calls).toHaveLength(8);
+    // Exactly one request per source: 8 GETs + 1 POST, nothing duplicated.
+    expect(harness.calls).toHaveLength(9);
 
     const wordpressCall = harness.calls.find((call) => call.url.startsWith('https://goldenaudiobooks.com/'));
     expect(wordpressCall?.options.headers?.Referer).toBe('https://goldenaudiobooks.com/');

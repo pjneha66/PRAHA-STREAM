@@ -4,6 +4,7 @@ import type { LibraryStatus, MediaItem, WatchProgress } from '../types';
 import { ContinueCard, MediaCard } from './MediaCard';
 import { readingKey, type ReadingEntry } from '../services/readingLibrary';
 import { readCollections, saveCollections, type Collection } from '../services/collectionsStore';
+import './library-view.css';
 
 const STATUS_TABS: Array<{ id: 'all' | LibraryStatus; label: string }> = [
   { id: 'all', label: 'All saved' },
@@ -90,48 +91,60 @@ const LibraryView: React.FC<{
   }, [watchlist, statusFilter, query, sortBy, collections, collectionFilter]);
 
   return (
-    <div className="standard-page page-enter">
-      <div className="page-heading library-heading">
+    <div className="standard-page page-enter library-view">
+      <header className="library-head">
         <div>
           <span className="page-kicker"><Library size={14} /> {profileName.toUpperCase()} · PERSONAL SPACE</span>
           <h1>My library</h1>
-          <p>Find your saved video titles, books, manga, and comics.</p>
+          <p>Everything you kept, everything you started, and where you stopped.</p>
         </div>
-        {tab === 'history' && history.length > 0 && (
-          <button className="button button-secondary subtle-danger" onClick={onClearHistory}>
-            <Trash2 size={16} /> Clear all history
-          </button>
-        )}
-      </div>
+        <div className="library-head-actions">
+          <span className="library-count">
+            {watchlist.length + savedReading.length} kept · {history.length} watched
+          </span>
+          {tab === 'history' && history.length > 0 && (
+            <button className="button button-secondary subtle-danger" onClick={onClearHistory}>
+              <Trash2 size={16} /> Clear history
+            </button>
+          )}
+        </div>
+      </header>
 
-      <div className="library-tabs">
-        <button className={tab === 'watchlist' ? 'active' : ''} onClick={() => setTab('watchlist')}>
-          <Bookmark size={16} /> Watchlist <span>{watchlist.length}</span>
-        </button>
-        <button className={tab === 'reading' ? 'active' : ''} onClick={() => setTab('reading')}>
-          <BookOpen size={16} /> Reading <span>{savedReading.length}</span>
-        </button>
-        <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>
-          <Clock3 size={16} /> Watch history <span>{history.length}</span>
-        </button>
+      <div className="library-rail" role="tablist" aria-label="Library sections">
+        {([
+          { id: 'watchlist' as const, label: 'Watchlist', icon: Bookmark, count: watchlist.length },
+          { id: 'reading' as const, label: 'Reading', icon: BookOpen, count: savedReading.length },
+          { id: 'history' as const, label: 'History', icon: Clock3, count: history.length },
+        ]).map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === entry.id}
+            className={`library-chip${tab === entry.id ? ' is-active' : ''}`}
+            onClick={() => setTab(entry.id)}
+          >
+            <entry.icon size={15} aria-hidden /> {entry.label} <small>{entry.count}</small>
+          </button>
+        ))}
       </div>
 
       {tab === 'watchlist' && (
         <>
           {watchlist.length > 0 && (
-            <div className="filter-pills library-status-pills">
+            <div className="library-filters">
               {STATUS_TABS.map((item) => (
                 <button
                   key={item.id}
-                  className={statusFilter === item.id ? 'active' : ''}
+                  className={`library-chip library-chip-sm${statusFilter === item.id ? ' is-active' : ''}`}
                   onClick={() => setStatusFilter(item.id)}
                 >
                   {item.label}
                 </button>
               ))}
-              <span className="library-pill-divider" />
+              <span className="library-divider" aria-hidden />
               <button
-                className={collectionFilter === '' ? 'active' : ''}
+                className={`library-chip library-chip-sm${collectionFilter === '' ? ' is-active' : ''}`}
                 onClick={() => setCollectionFilter('')}
               >
                 All
@@ -139,7 +152,7 @@ const LibraryView: React.FC<{
               {collections.map((entry) => (
                 <button
                   key={entry.name}
-                  className={collectionFilter === entry.name ? 'active' : ''}
+                  className={`library-chip library-chip-sm${collectionFilter === entry.name ? ' is-active' : ''}`}
                   onClick={() => setCollectionFilter(collectionFilter === entry.name ? '' : entry.name)}
                   title={`${entry.ids.length} items — click to filter, shift-click to delete`}
                   onClickCapture={(event) => {
@@ -159,7 +172,7 @@ const LibraryView: React.FC<{
           )}
 
           {watchlist.length > 0 && (
-            <div className="discover-select-group library-tools">
+            <div className="library-toolbar">
               <label className="source-select">
                 <input
                   type="search"
@@ -202,7 +215,7 @@ const LibraryView: React.FC<{
               ))}
             </div>
           ) : (
-            <div className="empty-state library-empty">
+            <div className="library-empty">
               <span><Bookmark size={28} /></span>
               <h2>{watchlist.length ? 'Nothing in this status list yet' : 'Your watchlist is wide open'}</h2>
               <p>{watchlist.length ? 'Open any title’s details to change its status between Watching, Plan to Watch, On Hold, or Completed.' : 'Tap the + on any title to save it here for the perfect movie night.'}</p>
@@ -213,13 +226,15 @@ const LibraryView: React.FC<{
       )}
 
       {tab === 'reading' && (savedReading.length ? (
-        <ul className="reading-library">
+        <ul className="library-reading-grid">
           {savedReading.map((entry) => {
             const cover = entry.kind === 'books' ? entry.item.coverUrl : entry.kind === 'manga' ? entry.item.coverNormal : entry.item.poster;
             const kind = entry.kind === 'books' ? 'Book' : entry.kind === 'manga' ? 'Manga' : 'Comic';
-            return <li key={readingKey(entry)}>
-              <button type="button" className="reading-library-title" onClick={() => onOpenReading?.(entry)}>
-                {cover ? <img src={cover} alt="" loading="lazy" /> : <BookOpen size={20} />}
+            return <li key={readingKey(entry)} className="library-reading-row">
+              <button type="button" className="library-reading-open" onClick={() => onOpenReading?.(entry)}>
+                <span className="library-reading-cover">
+                  {cover ? <img src={cover} alt="" loading="lazy" /> : <BookOpen size={18} aria-hidden />}
+                </span>
                 <span><strong>{entry.item.title}</strong><small>{kind}</small></span>
               </button>
               <button type="button" className="icon-button" aria-label={`Remove ${entry.item.title} from Library`} onClick={() => onToggleReading?.(entry)}><Trash2 size={17} /></button>
@@ -227,7 +242,7 @@ const LibraryView: React.FC<{
           })}
         </ul>
       ) : (
-        <div className="empty-state library-empty">
+        <div className="library-empty">
           <span><BookOpen size={28} /></span>
           <h2>No saved reading yet</h2>
           <p>Open a book, manga, or comic and choose Save to Library.</p>
@@ -248,7 +263,7 @@ const LibraryView: React.FC<{
           ))}
         </div>
       ) : (
-        <div className="empty-state library-empty">
+        <div className="library-empty">
           <span><Clock3 size={28} /></span>
           <h2>No watch history yet</h2>
           <p>When you start watching, your exact timestamp and episode progress will appear here.</p>

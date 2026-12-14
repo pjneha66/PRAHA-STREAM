@@ -1529,3 +1529,45 @@ body.player-vlc-active .player-fullscreen-root,
 /* Skip-segment markers on the timeline (intro / recap / credits). */
 .mpv-seek-track { position: relative; }
 .mpv-seek-skipseg { position: absolute; top: 0; bottom: 0; background: rgba(245, 158, 11, .45); border-radius: 2px; pointer-events: none; }
+
+/* Chapter marks: a notch on the track, thinner than the intro segments so the
+   two read as different things — a place, and a stretch. */
+.mpv-seek-chapter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, #fff 55%, transparent);
+  pointer-events: none;
+}
+
+/* The extras panel: the same rows as the rest of the menu, grouped so a reader
+   can find subtitles and picture without scrolling past the playback rows. */
+.mpv-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid color-mix(in srgb, #fff 12%, transparent);
+}
+
+.mpv-extras-title {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+.mpv-delay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mpv-delay-value {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}

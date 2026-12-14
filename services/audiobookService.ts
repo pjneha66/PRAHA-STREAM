@@ -652,7 +652,8 @@ export type AudiobookSourceId =
   | 'audiozaic'
   | 'audioaz'
   | 'audiobooks4soul'
-  | 'audionest';
+  | 'audionest'
+  | 'librivox';
 
 /** Human labels for the 8 ported sources. */
 export const AUDIOBOOK_SOURCE_NAMES: Record<AudiobookSourceId, string> = {
@@ -664,6 +665,7 @@ export const AUDIOBOOK_SOURCE_NAMES: Record<AudiobookSourceId, string> = {
   audioaz: 'AudioAZ',
   audiobooks4soul: 'Audiobooks4Soul',
   audionest: 'Audionest',
+  librivox: 'LibriVox',
 };
 
 /** Per-source search timeout (the Dart original uses 5s). */
@@ -1010,6 +1012,97 @@ export function audiobookRelevanceScore(title: string, query: string): number {
   return total;
 }
 
+
+// ── LibriVox ───────────────────────────────────────────────────────────────
+// `audiobook_scraper_service.dart`: a public-domain catalogue on its own API.
+// The title query is a *prefix* match, `^word`, which is the only way its feed
+// narrows by title; the rest of the words are matched against the answer here.
+
+const LIBRIVOX_API = 'https://librivox.org/api/feed/audiobooks/';
+
+/** One LibriVox book, as its feed writes it. */
+function librivoxBooks(payload: unknown): Array<Record<string, any>> {
+  const books = (payload as { books?: unknown })?.books;
+  return Array.isArray(books) ? (books as Array<Record<string, any>>) : [];
+}
+
+export function parseLibriVoxBooks(payload: unknown): Audiobook[] {
+  const out: Audiobook[] = [];
+  for (const raw of librivoxBooks(payload)) {
+    const id = String(raw?.id ?? '').trim();
+    const title = String(raw?.title ?? '').trim();
+    if (!id || !title) continue;
+    const archiveUrl = String(raw?.url_iarchive ?? '').trim();
+    const archiveId = archiveUrl.split('/').filter(Boolean).pop() ?? '';
+    const authors = Array.isArray(raw?.authors) ? raw.authors : [];
+    const first = authors[0] as { first_name?: string; last_name?: string } | undefined;
+    const author = first ? `${first.first_name ?? ''} ${first.last_name ?? ''}`.trim() : '';
+    out.push({
+      uuid: `librivox_${id}`,
+      audioBookId: id,
+      dynamicSlugId: id,
+      title,
+      coverImage: archiveId ? `https://archive.org/services/img/${archiveId}` : '',
+      author: author || undefined,
+      source: 'librivox',
+      pageUrl: `https://librivox.org/${id}`,
+    });
+  }
+  return out;
+}
+
+async function searchLibriVox(query: string): Promise<Audiobook[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  // Its feed narrows on the first word only, so the rest is matched here.
+  const firstToken = trimmed.split(/\s+/)[0].replace(/[^A-Za-z0-9]/g, '');
+  if (firstToken.length < 2) return [];
+  const url = `${LIBRIVOX_API}?format=json&title=%5E${encodeURIComponent(firstToken)}&limit=20`;
+  const body = await fetchSourceHtml(url);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const tokens = trimmed.toLowerCase().split(/\s+/).filter((token) => token.length >= 2);
+  const lower = trimmed.toLowerCase();
+  return parseLibriVoxBooks(parsed).filter((book) => {
+    if (!tokens.length || lower.includes('classic') || lower.includes('bestseller')) return true;
+    const hay = `${book.title} ${book.author ?? ''}`.toLowerCase();
+    return tokens.some((token) => hay.includes(token));
+  }).slice(0, 20);
+}
+
+/** Its sections are the chapters, and each carries its own playable link. */
+export function parseLibriVoxChapters(payload: unknown): Array<{ title: string; url: string }> {
+  const book = librivoxBooks(payload)[0];
+  const sections = Array.isArray(book?.sections) ? (book.sections as Array<Record<string, any>>) : [];
+  const out: Array<{ title: string; url: string }> = [];
+  sections.forEach((section, index) => {
+    const url = String(section?.listen_url ?? '').trim();
+    if (!url) return;
+    const title = String(section?.title ?? '').trim();
+    out.push({ title: title || `Chapter ${index + 1}`, url });
+  });
+  return out;
+}
+
+async function getLibriVoxChapters(book: Audiobook): Promise<AudiobookChapter[]> {
+  const body = await fetchSourceHtml(`${LIBRIVOX_API}?format=json&extended=1&id=${encodeURIComponent(book.audioBookId)}`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  return parseLibriVoxChapters(parsed).map((chapter, index) => ({
+    id: `${book.uuid}-${index}`,
+    title: chapter.title,
+    url: chapter.url,
+  }));
+}
+
 const SEARCH_SCRAPERS: ReadonlyArray<(query: string) => Promise<Audiobook[]>> = [
   searchBookAudio,
   searchGolden,
@@ -1019,10 +1112,11 @@ const SEARCH_SCRAPERS: ReadonlyArray<(query: string) => Promise<Audiobook[]>> = 
   searchAudioAZ,
   searchAudiobooks4Soul,
   searchAudionest,
+  searchLibriVox,
 ];
 
 /**
- * Searches all 8 ported sources in parallel (bounded: exactly one request per
+ * Searches all 9 ported sources in parallel (bounded: exactly one request per
  * source, `Promise.allSettled`, 5s timeout each) and returns the merged list
  * ordered by relevance to `query`.
  */
@@ -1249,6 +1343,8 @@ export async function getChapters(book: Audiobook): Promise<AudiobookChapter[]> 
         return await getAudioAZChapters(book);
       case 'audionest':
         return await getAudionestChapters(book);
+      case 'librivox':
+        return await getLibriVoxChapters(book);
       default:
         return [];
     }

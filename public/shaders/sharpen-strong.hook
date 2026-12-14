@@ -1,0 +1,23 @@
+//!HOOK MAIN
+//!BIND HOOKED
+//!DESC PRAHA sharpen (strong)
+//!WIDTH HOOKED.w
+//!HEIGHT HOOKED.h
+
+// The same mask at twice the weight, with the diagonals in the average too, for
+// a source soft enough that the mild pass barely moves. Everything is clamped
+// so a hard edge cannot ring past white or below black.
+vec4 hook() {
+    vec4 centre = HOOKED_tex(HOOKED_pos);
+    vec4 blur = (
+        HOOKED_texOff(vec2(-1.0, 0.0)) +
+        HOOKED_texOff(vec2(1.0, 0.0)) +
+        HOOKED_texOff(vec2(0.0, -1.0)) +
+        HOOKED_texOff(vec2(0.0, 1.0)) +
+        HOOKED_texOff(vec2(-1.0, -1.0)) +
+        HOOKED_texOff(vec2(1.0, -1.0)) +
+        HOOKED_texOff(vec2(-1.0, 1.0)) +
+        HOOKED_texOff(vec2(1.0, 1.0))
+    ) * 0.125;
+    return clamp(centre + (centre - blur) * 0.7, 0.0, 1.0);
+}
