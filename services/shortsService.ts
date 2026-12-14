@@ -1,4 +1,5 @@
 import type { InstalledAddon, MediaItem, StremioCatalog } from '../types';
+import type { PluginEntry } from './jsPlugins';
 import { fetchStremioCatalog } from './stremioService';
 
 /**
@@ -17,8 +18,24 @@ import { fetchStremioCatalog } from './stremioService';
  * source they did not choose.
  */
 
-/** What marks a catalog as shorts: its id or its name, never its type. */
+/**
+ * What marks a catalog as shorts.
+ *
+ * VyseTV's contract (`docs/scraper-plugins.md`): a catalog of type `shorts` is
+ * a shorts catalog, and a plugin that gives itself the type `shorts` does short
+ * dramas. A Stremio catalog has no such type, so its id or its name is the only
+ * thing left — one a site calls "Silent shorts" is a short even though its type
+ * is `series`.
+ */
 const SHORTS_MARKER = /short/i;
+const SHORTS_TYPE = 'shorts';
+
+/**
+ * What a plugin is asked for a short drama, in the reference's own words: the
+ * type a plugin understands is `tv`, and `isShorts` is what tells a
+ * shorts-capable plugin that the title is one.
+ */
+export const SHORTS_QUERY = { type: 'tv', isShorts: true } as const;
 
 export interface ShortsCatalog {
   addon: InstalledAddon;
@@ -35,8 +52,36 @@ export const SHORTS_ADDON_URL =
 
 export const SHORTS_ADDON_NAME = 'Public Domain Classics (VyseTV example)';
 
-export function isShortsCatalog(catalog: Pick<StremioCatalog, 'id' | 'name'>): boolean {
+export function isShortsCatalog(catalog: Pick<StremioCatalog, 'id' | 'name'> & { type?: string }): boolean {
+  if ((catalog.type || '').toLowerCase() === SHORTS_TYPE) return true;
   return SHORTS_MARKER.test(catalog.id || '') || SHORTS_MARKER.test(catalog.name || '');
+}
+
+/**
+ * A plugin repository's shorts catalogs.
+ *
+ * VyseTV lists a plugin's catalogs of type `shorts` on its Shorts page, and a
+ * plugin whose own `types` name `shorts` is a short-drama plugin — so a catalog
+ * of its own joining the list is what that plugin is for. A plugin that only
+ * does shorts is never asked for films and shows, which is the caller's rule to
+ * keep, not this one's.
+ */
+export function pluginShortsCatalogs(
+  plugin: Pick<PluginEntry, 'name' | 'types' | 'catalogs'>,
+): Array<{ catalog: StremioCatalog; title: string }> {
+  const declared = (plugin.types || []).map((type) => type.toLowerCase());
+  const isShortsPlugin = declared.includes(SHORTS_TYPE);
+  const out: Array<{ catalog: StremioCatalog; title: string }> = [];
+  for (const catalog of plugin.catalogs || []) {
+    // A short-drama plugin's own catalogs are all shorts; otherwise only the
+    // catalogs it declares as `shorts` are.
+    if (!isShortsPlugin && (catalog.type || '').toLowerCase() !== SHORTS_TYPE) continue;
+    out.push({
+      catalog: { ...catalog, type: SHORTS_TYPE },
+      title: catalog.name || plugin.name,
+    });
+  }
+  return out;
 }
 
 /**
@@ -49,7 +94,23 @@ export function shortsCatalogs(addons: InstalledAddon[]): ShortsCatalog[] {
   for (const addon of addons) {
     if (!addon?.enabled || !addon.manifest) continue;
     if (addon.features?.catalog === false) continue;
-    if (!addon.manifest.resources?.some((resource) => resource.name === 'catalog')) continue;
+    // A resource is an object once installed (`normalizeResources`), and a bare
+    // name before that — a stored addon from an older build still reads.
+    const listsCatalogs = (addon.manifest.resources || []).some((resource) =>
+      (typeof resource === 'string' ? resource : resource?.name) === 'catalog');
+    if (!listsCatalogs) continue;
+    // A plugin repository's short-drama plugins: VyseTV lists a plugin's
+    // catalogs when its own `types` name `shorts`, and asks them for `shorts`
+    // rather than the type it was written for. The addon's own catalog list is
+    // not enough here — its plugins' types are.
+    const plugins = Array.isArray(addon.plugins)
+      ? (addon.plugins as unknown as Array<Pick<PluginEntry, 'name' | 'types' | 'catalogs'>>)
+      : [];
+    const fromPlugins = plugins.flatMap((plugin) => pluginShortsCatalogs(plugin));
+    for (const catalog of fromPlugins.map((entry) => entry.catalog)) {
+      out.push({ addon, catalog, title: catalog.name || addon.manifest.name });
+    }
+    if (fromPlugins.length) continue;
     for (const catalog of addon.manifest.catalogs || []) {
       if (!isShortsCatalog(catalog)) continue;
       out.push({

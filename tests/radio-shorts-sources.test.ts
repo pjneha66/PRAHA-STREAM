@@ -169,3 +169,82 @@ describe('shorts catalogs', () => {
     expect(isShortsCatalog({ id: 'top', name: 'Popular' })).toBe(false);
   });
 });
+
+describe('shorts, in VyseTV’s own contract', () => {
+  it('takes a catalog of type shorts, whatever it is called', async () => {
+    const { isShortsCatalog } = await import('../services/shortsService');
+    expect(isShortsCatalog({ id: 'dramas', name: 'Short dramas', type: 'shorts' })).toBe(true);
+    // A Stremio catalog keeps its own type: the name is all it can offer.
+    expect(isShortsCatalog({ id: 'pdshorts', name: 'Silent shorts', type: 'series' })).toBe(true);
+    expect(isShortsCatalog({ id: 'top', name: 'Popular', type: 'series' })).toBe(false);
+  });
+
+  it('asks a plugin for a short drama the way the reference does', async () => {
+    const { SHORTS_QUERY } = await import('../services/shortsService');
+    // The type a plugin understands is `tv`; `isShorts` is what marks it.
+    expect(SHORTS_QUERY).toEqual({ type: 'tv', isShorts: true });
+  });
+
+  it('reads a plugin’s shorts catalogs, by its types or by a catalog’s', async () => {
+    const { pluginShortsCatalogs } = await import('../services/shortsService');
+    const catalog = (id: string, name: string, type: string) =>
+      ({ id, name, type, genres: [], search: false, searchOnly: false, genreRequired: false });
+    const declared = pluginShortsCatalogs({
+      name: 'Drama repo',
+      types: ['shorts'],
+      catalogs: [catalog('new', 'New dramas', 'shorts')],
+    });
+    expect(declared.map((entry) => entry.title)).toEqual(['New dramas']);
+    expect(declared[0].catalog.type).toBe('shorts');
+
+    const byCatalog = pluginShortsCatalogs({
+      name: 'Mixed repo',
+      types: ['movie', 'tv'],
+      catalogs: [catalog('clips', 'Clips', 'shorts'), catalog('films', 'Films', 'movie')],
+    });
+    expect(byCatalog.map((entry) => entry.title)).toEqual(['Clips']);
+    expect(pluginShortsCatalogs({ name: 'Films', types: ['movie'], catalogs: [catalog('f', 'Films', 'movie')] })).toEqual([]);
+  });
+});
+
+describe('shorts from an extension, not from a catalog name', () => {
+  it('lists a plugin’s shorts catalog through its own types', async () => {
+    const { shortsCatalogs } = await import('../services/shortsService');
+    const catalog = (id: string, name: string, type: string) =>
+      ({ id, name, type, genres: [], search: false, searchOnly: false, genreRequired: false });
+    const addon = {
+      manifestUrl: 'https://repo.example/repo.json',
+      enabled: true,
+      installedAt: 0,
+      updatedAt: 0,
+      manifest: {
+        id: 'repo', name: 'Drama repo', version: '1.0.0', types: ['movie'],
+        resources: [{ name: 'catalog', types: ['movie'] }],
+        catalogs: [{ type: 'movie', id: 'films', name: 'Films' }],
+      },
+      // A plugin repository: the entries are what carry `types`.
+      plugins: [{ name: 'Shorts', types: ['shorts'], catalogs: [catalog('new', 'New dramas', 'movie')] }],
+    } as unknown as Parameters<typeof shortsCatalogs>[0][number];
+
+    const rows = shortsCatalogs([addon]);
+    expect(rows.map((row) => row.title)).toEqual(['New dramas']);
+    // The row asks for shorts, not for the type the catalog was written as.
+    expect(rows[0].catalog.type).toBe('shorts');
+  });
+
+  it('still reads a Stremio catalog that only says shorts in its name', async () => {
+    const { shortsCatalogs } = await import('../services/shortsService');
+    const addon = {
+      manifestUrl: 'https://addon.example/manifest.json',
+      enabled: true,
+      installedAt: 0,
+      updatedAt: 0,
+      manifest: {
+        id: 'pd', name: 'PD', version: '1.0.0', types: ['series'],
+        resources: ['catalog'],
+        catalogs: [{ type: 'series', id: 'pdshorts', name: 'Silent shorts' }],
+      },
+    } as unknown as Parameters<typeof shortsCatalogs>[0][number];
+    expect(shortsCatalogs([addon]).map((row) => row.title)).toEqual(['Silent shorts']);
+  });
+});

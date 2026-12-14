@@ -4,7 +4,7 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.51** · Android phone release: [v2.11.51](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.51)
+Current version: **2.11.52** · Android phone release: [v2.11.52](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.52)
 
 **What's new in 2.11.51** — Manga reaches all **308** of VyseTV's sites through the Manga page's new **Vyse sites** source (Madara, MangaThemesia, one-series, Blogger, GigaViewer, FoOlSlide, Guya, MangaPark, Flame Comics, MangaBats, MangaKatana, MangaTown, FoxHere, MangaHubSite and MANGA Plus), read with a protobuf reader, a JavaScript unpacker and an AES-GCM opener. Two new tabs — **Radio** (SomaFM and Radio Browser) and **Shorts** (the short films in your own catalogs) — and the **Library** rebuilt in the same language. The player gains chapter marks, a subtitle sync panel, an ASS style menu, a mini player, two upscaling shaders and refresh-rate matching. Novels run LNReader plugins, audiobooks reach all nine sources, and torrent playback stops opening an `.nfo` or an extra instead of the film.
 

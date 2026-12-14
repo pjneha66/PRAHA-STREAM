@@ -35,8 +35,11 @@ committed), binaries and media are excluded, so the map stays source-level.
 - `services/radio*.ts` + `components/RadioView.tsx` — the Radio tab: SomaFM and
   Radio Browser stations over `radioPlayback.ts`, one element, one station.
 - `services/shortsService.ts` + `components/ShortsView.tsx` — the Shorts tab,
-  built from the addons already installed: a catalog is shorts when its id or
-  its name says so, never its type.
+  built from the addons already installed. It follows VyseTV's contract: a
+  catalog of type `shorts` is one, a plugin whose own `types` name `shorts` does
+  short dramas (its catalogs are listed, retyped `shorts`), and a Stremio catalog
+  falls back to its id or name because it has no such type. `SHORTS_QUERY` is the
+  query the reference sends: `{ type: 'tv', isShorts: true }`.
 - `services/mangaSites.ts` — VyseTV's manga roster as data: 308 sites copied
   from its `site_list`/`more_sites`/`next_sites`. `isMangaSitePorted` is what
   says which families PRAHA can actually read; do not mark one ported without a
