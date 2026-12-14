@@ -156,6 +156,11 @@ committed), binaries and media are excluded, so the map stays source-level.
   `.main-column` above it at `z-index: 1`; and the entrance motion runs only
   inside `prefers-reduced-motion: no-preference`
   (`tests/vyse-look-css.test.ts` holds this).
+- **Every extension feeds the Shorts tab, each catalog once.** An addon that is
+  on contributes all of its shorts catalogs — its plugins' and its own — and the
+  key is the catalog's id within its addon, never the retyped type: a plugin's
+  catalog is retyped `shorts` on purpose, so a key with the type listed the same
+  row twice (`tests/radio-shorts-sources.test.ts` holds this).
 - **A smart group is the words, not the label.** The same label replaces the
   group's keywords rather than adding a second chip, and the same stream is
   listed once however many lists it is in (favourites first;

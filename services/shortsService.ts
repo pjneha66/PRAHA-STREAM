@@ -91,6 +91,7 @@ export function pluginShortsCatalogs(
  */
 export function shortsCatalogs(addons: InstalledAddon[]): ShortsCatalog[] {
   const out: ShortsCatalog[] = [];
+  const seen = new Set<string>();
   for (const addon of addons) {
     if (!addon?.enabled || !addon.manifest) continue;
     if (addon.features?.catalog === false) continue;
@@ -99,25 +100,30 @@ export function shortsCatalogs(addons: InstalledAddon[]): ShortsCatalog[] {
     const listsCatalogs = (addon.manifest.resources || []).some((resource) =>
       (typeof resource === 'string' ? resource : resource?.name) === 'catalog');
     if (!listsCatalogs) continue;
+    // One catalog is one row, whichever list it came from: a plugin's catalog
+    // and the addon's own with the same id are the same row. The type is not
+    // part of the key — the plugin path retypes the catalog to `shorts` on
+    // purpose, so a key with the type would list the same row twice.
+    const push = (catalog: StremioCatalog, title: string) => {
+      const key = `${addon.manifestUrl}:${catalog.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ addon, catalog, title });
+    };
     // A plugin repository's short-drama plugins: VyseTV lists a plugin's
     // catalogs when its own `types` name `shorts`, and asks them for `shorts`
-    // rather than the type it was written for. The addon's own catalog list is
-    // not enough here — its plugins' types are.
+    // rather than the type it was written for.
     const plugins = Array.isArray(addon.plugins)
       ? (addon.plugins as unknown as Array<Pick<PluginEntry, 'name' | 'types' | 'catalogs'>>)
       : [];
-    const fromPlugins = plugins.flatMap((plugin) => pluginShortsCatalogs(plugin));
-    for (const catalog of fromPlugins.map((entry) => entry.catalog)) {
-      out.push({ addon, catalog, title: catalog.name || addon.manifest.name });
+    for (const { catalog } of plugins.flatMap((plugin) => pluginShortsCatalogs(plugin))) {
+      push(catalog, catalog.name || addon.manifest.name);
     }
-    if (fromPlugins.length) continue;
+    // Every addon's own shorts catalogs follow, whether or not it also has
+    // plugins: an extension can be both, and one list must not hide the other.
     for (const catalog of addon.manifest.catalogs || []) {
       if (!isShortsCatalog(catalog)) continue;
-      out.push({
-        addon,
-        catalog,
-        title: catalog.name || `${addon.manifest.name} shorts`,
-      });
+      push(catalog, catalog.name || `${addon.manifest.name} shorts`);
     }
   }
   return out;

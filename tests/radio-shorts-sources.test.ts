@@ -232,6 +232,37 @@ describe('shorts from an extension, not from a catalog name', () => {
     expect(rows[0].catalog.type).toBe('shorts');
   });
 
+  it('lists a repository’s own shorts beside its plugins’, each once', async () => {
+    const { shortsCatalogs } = await import('../services/shortsService');
+    const catalog = (id: string, name: string, type = 'movie') =>
+      ({ id, name, type, genres: [], search: false, searchOnly: false, genreRequired: false });
+    const base = {
+      enabled: true, installedAt: 0, updatedAt: 0,
+      manifest: {
+        id: 'repo', name: 'Drama repo', version: '1.0.0', types: ['movie', 'shorts'],
+        resources: [{ name: 'catalog', types: ['movie', 'shorts'] }],
+        // Its own shorts catalogs sit beside the plugins' — and one of them
+        // carries the same id as a plugin's, so it is the same row.
+        catalogs: [catalog('pdshorts', 'Silent shorts'), catalog('shortsnew', 'New dramas')],
+      },
+      plugins: [{ name: 'Shorts', types: ['shorts'], catalogs: [catalog('shortsnew', 'New dramas')] }],
+    };
+    const second = {
+      ...base,
+      manifestUrl: 'https://repo.example/second.json',
+      manifest: { ...base.manifest, id: 'second', name: 'Second repo' },
+      plugins: [],
+    };
+    const rows = shortsCatalogs([base, second] as unknown as Parameters<typeof shortsCatalogs>[0]);
+    // All of them, from every addon that is on, once each.
+    expect(rows.map((row) => `${row.addon.manifest.name}:${row.title}`)).toEqual([
+      'Drama repo:New dramas',
+      'Drama repo:Silent shorts',
+      'Second repo:Silent shorts',
+      'Second repo:New dramas',
+    ]);
+  });
+
   it('still reads a Stremio catalog that only says shorts in its name', async () => {
     const { shortsCatalogs } = await import('../services/shortsService');
     const addon = {
