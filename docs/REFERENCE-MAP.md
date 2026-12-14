@@ -138,6 +138,16 @@ names the behaviour worth copying.
 | Smart keyword groups (catalogue + playlists + favourites) | yes | `services/liveTv/liveSmartChannels.ts` | VyseTV `live_smart_channels.dart` |
 | Live TV sections: Favorites · Matches · Channels · Portals · Playlists | yes | `components/LiveTvView.tsx` | VyseTV `live_tv_page.dart` |
 | YouTube Music browse + lyrics | yes | `services/youtubeService.ts`, `services/music/` | VyseTV |
+| MeeTune equalizer: ten bands, presets, applied live | yes | `services/music/equalizer.ts`, `services/music/audioGraph.ts` | meetube (MeeTune) |
+| MeeTune speed 0.25x–4x, Nightcore / Slowed + reverb | yes | `services/music/equalizer.ts`, `MusicPlayerProvider.tsx` | meetube (MeeTune) |
+| MeeTune volume to 200% (boost after the bands) | yes | `services/music/equalizer.ts`, `services/music/audioGraph.ts` | meetube (MeeTune) |
+| MeeTube Most replayed graph | **no** — needs YouTube's own heatmap | — | meetube |
+| DeArrow titles and thumbnails | **no** — needs the DeArrow API over Innertube ids | — | meetube |
+| Community posts, live chat, channel posts | **no** — needs a signed-in YouTube session | — | meetube |
+| AI Karaoke (vocal removal), MeeTuneMix crossfade | **no** — needs stem separation and two elements | — | meetube |
+| Reels, the eight in-player games, spatial sound / KEMAR | **no** — separate screens and a DSP chain | — | meetube |
+| Ask about this video (Gemini with your own key) | **no** | — | meetube |
+| Android Auto, MeeTube TV | **no** — separate targets | — | meetube |
 | Manga: MangaDex, Comick, Kotatsu, webtoons, Pepper&Carrot | yes | `services/mangaDexService.ts`, `services/comickService.ts` | VyseTV, PlayTorrio |
 | Books + audiobooks + archive scans | yes | `services/novelService.ts`, `services/audiobookService.ts`, `services/archiveService.ts` | VyseTV |
 | Downloads: direct, HLS with tracks, torrent | yes | `services/videoDownloads.ts`, `android/…/VideoDownloads.java` | VyseTV |

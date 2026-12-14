@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ChevronDown, Disc3, ListMusic, LoaderCircle, Mic2, Music2, Pause, Play,
+  ChevronDown, Disc3, Gauge, ListMusic, LoaderCircle, Mic2, Music2, Pause, Play,
   Repeat, Repeat1, ScrollText, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X,
 } from 'lucide-react';
+import { EQ_PRESETS, formatSpeed, formatVolume, VOLUME_MAX } from '../../services/music/equalizer';
 import { useMusicPlayer, useMusicPosition, formatTime, type MusicPlaylist } from './MusicPlayerProvider';
 import AppleMusicBadge from './AppleMusicBadge';
 
@@ -115,15 +116,48 @@ const NowPlayingSheet: React.FC = () => {
               <button type="button" className="music-sheet-side-btn" onClick={player.toggleMute} aria-label="Toggle mute">
                 {player.muted || player.volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
               </button>
+              {/* MeeTune's volume goes to 200%: the slider is the whole range. */}
               <input
                 type="range"
                 min={0}
-                max={1}
+                max={VOLUME_MAX}
                 step={0.01}
                 value={player.muted ? 0 : player.volume}
                 onChange={(event) => player.setVolume(Number(event.target.value))}
                 aria-label="Volume"
               />
+              <span className="music-fx-value">{formatVolume(player.muted ? 0 : player.volume)}</span>
+            </div>
+
+            {/* MeeTune's speed: a tap steps to the next one, and the name
+                says Nightcore above 1x or Slowed + reverb below it. */}
+            <div className="music-fx-row">
+              <span className="music-fx-label">Speed</span>
+              <button type="button" className="music-fx-chip" onClick={player.cycleSpeed} aria-label="Next speed">
+                <Gauge size={14} /> {formatSpeed(player.speed)}
+              </button>
+              <button type="button" className="music-fx-chip" onClick={() => player.setSpeed(1)} aria-label="Back to normal speed">
+                1x
+              </button>
+              {player.speedName !== formatSpeed(player.speed) ? (
+                <span className="music-fx-value">{player.speedName}</span>
+              ) : null}
+            </div>
+
+            {/* Its equalizer: the preset row, applied live to the player. */}
+            <div className="music-fx-row music-eq-row">
+              <span className="music-fx-label">Equalizer</span>
+              {EQ_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`music-fx-chip${player.eqPreset === preset.id ? ' active' : ''}`}
+                  aria-pressed={player.eqPreset === preset.id}
+                  onClick={() => player.setEqPreset(preset.id)}
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
           </div>
         )}

@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.55** · Android phone release: [v2.11.55](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.55)
+Current version: **2.11.56** · Android phone release: [v2.11.56](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.56)
 
-**What's new in 2.11.55** — the app now wears VyseTV's look and its Live TV is complete. A soft **amber-to-violet haze** sits behind every page (one fixed layer, never over the content), pages rise 6px into place block by block, and chips and bars change colour on an eased curve. **Smart channel groups** arrive on Live TV's Channels tab: a name and its words gather the built-in catalogue, every M3U playlist and every channel you starred into one list — one entry per stream, favourites first, and a channel's own exclusions travel with the rule. The channels tab filters the catalogue by the group while it is on.
+**What's new in 2.11.56** — [MeeTube](https://github.com/yashoncode/meetube)'s **sound** reaches MeeTune. The Now Playing sheet carries its **equalizer** — ten bands, nine presets (Flat, Bass boost, Vocal, Rock, Jazz, Classical, Electronic, Podcast, Loudness), applied live through Web Audio — and its **speed**, 0.25x to 4x in 0.01 steps, with **Nightcore** above 1x and **Slowed + reverb** below it. Volume goes to **200%**, the part above 100% carried by a gain node after the bands. A device without Web Audio keeps playing without the equalizer rather than losing the song.
 
 ---
 

@@ -4101,3 +4101,69 @@ html.player-vlc-active .app-shell,
               color 150ms cubic-bezier(.2, 0, 0, 1),
               border-color 150ms cubic-bezier(.2, 0, 0, 1);
 }
+
+/* ---- MeeTune's sound rows in the Now Playing sheet ---------------------- */
+
+.music-fx-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.music-fx-label {
+  flex: 0 0 auto;
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.music-fx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms var(--md-sys-motion-easing-emphasized, ease),
+              border-color 150ms var(--md-sys-motion-easing-emphasized, ease),
+              color 150ms var(--md-sys-motion-easing-emphasized, ease);
+}
+
+.music-fx-chip:hover { background: rgba(255, 255, 255, 0.09); }
+
+.music-fx-chip.active {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+}
+
+.music-fx-value {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The presets scroll rather than wrap: nine chips are one row on a phone. */
+.music-eq-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.music-eq-row::-webkit-scrollbar { display: none; }
+.music-eq-row .music-fx-label { position: sticky; left: 0; background: var(--bg-soft); z-index: 1; padding-right: 4px; }

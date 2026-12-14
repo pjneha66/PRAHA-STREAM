@@ -2,6 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { fetchLyrics, activeLyricIndex, type LyricsData, type SyncedLyricLine } from '../../services/music/lyricsService';
 import { OctaveMusicService, type MusicTrack } from '../../services/musicService';
 import { readRadioState, stopRadio } from '../../services/radioPlayback';
+import { applyEqualizer, applyVolumeBoost } from '../../services/music/audioGraph';
+import {
+  bandsFor, clampSpeed, clampVolume, formatSpeed, nextSpeed, speedLabel,
+} from '../../services/music/equalizer';
 
 /**
  * SimpMusic-style persistent audio player. Lives at App level so music keeps
@@ -108,8 +112,19 @@ export interface MusicPlayerValue {
   next: () => void;
   prev: () => void;
   seek: (time: number) => void;
+  /** 0 to 200%: above 100% it is carried by the boost after the bands. */
   setVolume: (volume: number) => void;
   toggleMute: () => void;
+  /** MeeTune's equalizer: the preset that is on, or `custom` with its bands. */
+  eqPreset: string;
+  eqBands: number[];
+  setEqPreset: (presetId: string) => void;
+  setEqBand: (index: number, gain: number) => void;
+  /** MeeTune's speed, 0.25x to 4x, and what it is called. */
+  speed: number;
+  speedName: string;
+  setSpeed: (speed: number) => void;
+  cycleSpeed: () => void;
   cycleRepeat: () => void;
   toggleShuffle: () => void;
   addToQueue: (tracks: MusicTrack | MusicTrack[]) => void;
@@ -159,6 +174,9 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.85);
+  const [eqPreset, setEqPresetState] = useState('flat');
+  const [eqBands, setEqBands] = useState<number[]>(() => bandsFor('flat'));
+  const [speed, setSpeedState] = useState(1);
   const [muted, setMuted] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('off');
   const [shuffle, setShuffle] = useState(false);
@@ -452,17 +470,57 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setCurrentTime(time);
   }, []);
 
+  const setEqPreset = useCallback((presetId: string) => {
+    const bands = bandsFor(presetId);
+    setEqPresetState(presetId);
+    setEqBands(bands);
+    applyEqualizer(audioRef.current, bands);
+  }, []);
+
+  const setEqBand = useCallback((index: number, gain: number) => {
+    setEqBands((current) => {
+      const next = bandsFor('custom', current.map((value, at) => (at === index ? gain : value)));
+      // A band moved by hand is no preset any more: the row says `custom`.
+      setEqPresetState('custom');
+      applyEqualizer(audioRef.current, next);
+      return next;
+    });
+  }, []);
+
+  const setSpeed = useCallback((next: number) => {
+    const value = clampSpeed(next);
+    setSpeedState(value);
+    const audio = audioRef.current;
+    if (!audio) return;
+    // A nightcore raises the pitch and a slowed song lowers it, the way
+    // MeeTune's two do; every other speed keeps the singer's own.
+    audio.playbackRate = value;
+    audio.preservesPitch = speedLabel(value) === '';
+  }, []);
+
+  const cycleSpeed = useCallback(() => setSpeed(nextSpeed(speed)), [setSpeed, speed]);
+
   const setVolume = useCallback((next: number) => {
-    const clamped = Math.min(1, Math.max(0, next));
+    // MeeTune's volume goes to 200%: the element carries up to 100% and the
+    // boost after the equalizer carries the rest.
+    const clamped = clampVolume(next);
     setVolumeState(clamped);
     if (clamped > 0) lastVolumeRef.current = clamped;
     const audio = audioRef.current;
     if (audio) {
-      audio.volume = clamped;
+      audio.volume = Math.min(1, clamped);
       audio.muted = clamped === 0;
+      applyVolumeBoost(audio, clamped);
     }
     setMuted(clamped === 0);
   }, []);
+
+  // The element keeps its graph across songs, so a song that starts after the
+  // equalizer was set hears it too: the bands and the boost are re-applied.
+  useEffect(() => {
+    applyEqualizer(audioRef.current, eqBands);
+    applyVolumeBoost(audioRef.current, volume);
+  }, [currentTrack?.id, eqBands, volume]);
 
   const toggleMute = useCallback(() => {
     const audio = audioRef.current;
