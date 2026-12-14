@@ -14,8 +14,8 @@ import {
 import { htmlToParagraphs } from '../services/ecosystems/reading';
 import { readNovelPosition, saveNovelPosition } from '../services/novelPosition';
 import {
-  addLocalEpub, listLocalBooks, localBookAsNovel, localBookChapters, localChapterText,
-  removeLocalBook, type LocalBook,
+  addLocalEpub, listLocalBooks, localBookAsNovel, localBookChapters, localChapterTarget,
+  localChapterText, removeLocalBook, type LocalBook,
 } from '../services/localEpub';
 import {
   enableAllNovelSources, isNovelSourceEnabled, readDisabledNovelSources, toggleNovelSource,
@@ -246,11 +246,12 @@ export default function NovelsView({ extensionOnly = false, heading = 'Novels', 
     if (reader.current) reader.current.scrollTop = 0;
     const ecoExtension = novelExtensionOf(chapter.ecoKey, adultMode);
     const chapterPlugin = chapter.pluginKey ? novelPluginFromKey(chapter.pluginKey, repositories) : null;
-    const localChapter = chapter.url.startsWith('local:')
-      ? chapter.url.slice('local:'.length).split('#').map((part, index) => (index === 1 ? Number(part) : part))
-      : null;
+    // A local chapter is `<book id>#<index>`, and the book id keeps its
+    // `local:` prefix: the store is keyed by it, so slicing it off looked a
+    // kept book up by its bare uuid and called it gone.
+    const localChapter = localChapterTarget(chapter.url);
     const loader = localChapter
-      ? localChapterText(String(localChapter[0]), Number(localChapter[1]) || 0)
+      ? localChapterText(localChapter.id, localChapter.index)
       : chapterPlugin
       ? novelChapterText(chapterPlugin, chapter.url).then((html) => htmlToParagraphs(html))
       : ecoExtension

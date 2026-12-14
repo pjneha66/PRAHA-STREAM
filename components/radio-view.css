@@ -347,8 +347,19 @@
   to { transform: rotate(360deg); }
 }
 
+/* On phones the bar floats above the bottom navigation, the way the music bar
+   does: tuned at the very bottom it sat under the nav (z-index 60 against 40),
+   which buried Play and Close. */
+@media (max-width: 680px) {
+  .radio-bar {
+    bottom: calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + 8px);
+    width: calc(100vw - 28px);
+  }
+  .radio-view { padding-bottom: 176px; }
+}
+
 @media (max-width: 640px) {
-  .radio-view { padding: 14px 12px 108px; }
+  .radio-view { padding: 14px 12px 176px; }
   .radio-grid { grid-template-columns: 1fr; }
   .radio-bar input[type='range'] { display: none; }
 }

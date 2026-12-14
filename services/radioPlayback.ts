@@ -50,6 +50,33 @@ export function subscribeRadio(listener: (state: RadioPlaybackState) => void): (
 }
 
 /**
+ * A live station answers its first `play()` with an AbortError while the
+ * stream's own redirect restarts the load — a station that is loading, not one
+ * that refused. Chromium aborts the promise and carries on with the stream, so
+ * the element's own `playing` event is what raises the state.
+ */
+const wasAborted = (reason: unknown): boolean => reason instanceof Error && reason.name === 'AbortError';
+
+async function start(tag: number, player: HTMLAudioElement): Promise<void> {
+  try {
+    await player.play();
+    publish({ loading: false, error: '' });
+  } catch (reason) {
+    if (tag !== epoch) return;
+    publish({ loading: false });
+    if (!wasAborted(reason)) {
+      publish({ playing: false, error: 'Playback was refused. Tap play to try again.' });
+      return;
+    }
+    // The load is still in flight: play once more when the stream has
+    // something to read, and leave the rest to the element's events.
+    player.addEventListener('canplay', () => {
+      if (tag === epoch && player.paused) void player.play().catch(() => undefined);
+    }, { once: true });
+  }
+}
+
+/**
  * Tunes a station. A playlist station (`.pls`/`.m3u`) is resolved first, and
  * the Radio Browser click that its vote count is made of is sent alongside.
  */
@@ -72,12 +99,7 @@ export async function playRadioStation(station: RadioStation): Promise<void> {
     return;
   }
   player.src = url;
-  try {
-    await player.play();
-    publish({ loading: false, error: '' });
-  } catch {
-    if (tag === epoch) publish({ loading: false, playing: false, error: 'Playback was refused. Tap play to try again.' });
-  }
+  await start(tag, player);
 }
 
 export function toggleRadioPlay(): void {
@@ -88,9 +110,8 @@ export function toggleRadioPlay(): void {
     publish({ playing: false });
     return;
   }
-  void player.play()
-    .then(() => publish({ error: '' }))
-    .catch(() => publish({ error: 'Playback was refused. Tap play to try again.' }));
+  // The same abort on a tap is the stream loading, not a refusal.
+  void start(epoch, player);
 }
 
 export function stopRadio(): void {

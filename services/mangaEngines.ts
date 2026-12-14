@@ -324,13 +324,19 @@ const ONE_SERIES_LINK = /(chapter|\/ch|episode)[-_/]?\d/i;
 /* Copied verbatim from `one_series.dart`: the words a site wraps its title in. */
 const ONE_SERIES_NOISE = /^\s*(read|online)\s+|\s*[-–—|:]\s*(read|latest|all|full|new|\[).*$|\s+(manga|manhwa|manhua)\s+(online|series).*$|\s+online\b.*$|\s*\[.*?\]\s*/gi;
 
-async function oneSeriesCard(site: MangaSite): Promise<MangaCard> {
+/* An error page names itself after its status — live, a Weeb Central proxy
+   answered `<title>400 | Weeb Central</title>` and the card below was the only
+   thing its site had to show. A status is never a series name. */
+const ONE_SERIES_STATUS_TITLE = /^\s*[1-5]\d\d\b/;
+
+async function oneSeriesCard(site: MangaSite): Promise<MangaCard | null> {
   const $ = await enginePage(site, site.base);
   const meta = (property: string) => $(`meta[property="${property}"]`).attr('content') || '';
   let title = clean($('h1').first().text());
   if (!title || title.length > 80) title = clean(meta('og:title'));
   if (!title) title = clean($('title').first().text());
   title = title.replace(ONE_SERIES_NOISE, '').replace(/\s+/g, ' ').trim();
+  if (ONE_SERIES_STATUS_TITLE.test(title)) return null;
   const coverSrc = $('meta[property="og:image"]').attr('content')
     || $('.entry-content img, article img, main img, .summary_image img').first().attr('src')
     || '';
@@ -1302,7 +1308,12 @@ export async function searchSite(site: MangaSite, query: string, page = 1): Prom
   switch (site.engine) {
     case 'Madara': return madaraSearch(site, query, page);
     case 'Themesia': return themesiaSearch(site, query, page);
-    case 'OneSeries': return page > 1 ? [] : (await oneSeriesCard(site)).title.toLowerCase().includes(query.toLowerCase()) ? [await oneSeriesCard(site)] : [];
+    case 'OneSeries': {
+      if (page > 1) return [];
+      // One page, one read: the card used to be fetched twice to be searched.
+      const card = await oneSeriesCard(site);
+      return card && card.title.toLowerCase().includes(query.toLowerCase()) ? [card] : [];
+    }
     case 'BloggerSite': return bloggerSearch(site, query, page);
     case 'GigaViewer': return gigaViewerSearch(site, query, page);
     case 'FoOlSlide': return foOlSlideSearch(site, query, page);
@@ -1323,7 +1334,11 @@ export async function listSite(site: MangaSite, list: string, page = 1): Promise
   switch (site.engine) {
     case 'Madara': return madaraList(site, list, page);
     case 'Themesia': return themesiaList(site, list, page);
-    case 'OneSeries': return page > 1 ? [] : [await oneSeriesCard(site)];
+    case 'OneSeries': {
+      if (page > 1) return [];
+      const card = await oneSeriesCard(site);
+      return card ? [card] : [];
+    }
     case 'BloggerSite': return bloggerSearch(site, '', page);
     case 'GigaViewer': return page > 1 ? [] : gigaViewerCards(site);
     case 'FoOlSlide': return foOlSlideList(site, list, page);

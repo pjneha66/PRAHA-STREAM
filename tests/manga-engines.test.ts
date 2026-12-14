@@ -105,6 +105,25 @@ describe('manga engines, ported from VyseTV', () => {
     expect(cards[0].title).toBe('One Punch Man');
   });
 
+  it('does not turn an error page into the one series a OneSeries site has', async () => {
+    // Seen live: a proxy answered a 400 and its error page's own name became a
+    // catalog card and a title, with "No chapters found" behind it.
+    vi.mocked(nativeFetchText).mockResolvedValue(
+      answer('<html><head><title>400 | Weeb Central</title></head><body><p>Bad Request</p></body></html>'),
+    );
+    expect(await searchSite(site('OneSeries', 'https://proxy.example'), 'anything')).toEqual([]);
+    expect(await listSite(site('OneSeries', 'https://proxy.example'), 'Latest')).toEqual([]);
+    // The same site reads a real series page once it answers one.
+    vi.mocked(nativeFetchText).mockClear().mockResolvedValue(answer('<h1>Read Solo Leveling Online</h1>'));
+    const cards = await listSite(site('OneSeries', 'https://proxy.example'), 'Latest');
+    expect(cards.map((card) => card.title)).toEqual(['Solo Leveling']);
+    // One page read per search, not two for the same card.
+    vi.mocked(nativeFetchText).mockClear();
+    const matches = await searchSite(site('OneSeries', 'https://proxy.example'), 'solo');
+    expect(matches.map((card) => card.title)).toEqual(['Solo Leveling']);
+    expect(vi.mocked(nativeFetchText)).toHaveBeenCalledTimes(1);
+  });
+
   it('reads a FoOlSlide chapter from its `var pages`, then the adult form', async () => {
     const withPages = '<script>var pages = ["/p/1.jpg","/p/2.jpg"];</script>';
     vi.mocked(nativeFetchText).mockResolvedValue(answer(withPages));

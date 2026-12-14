@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.53** · Android phone release: [v2.11.53](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.53)
+Current version: **2.11.54** · Android phone release: [v2.11.54](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.54)
 
-**What's new in 2.11.53** — Novels are complete against VyseTV. **Sources** now lets you switch a reader off without removing it: the list stays, the picker and the loaders both honour the choice, and a source you switched off falls back to the first reader that is on. **Local EPUB** — open a `.epub` from the device and it is kept in a library (in IndexedDB, so a shelf paints before a book opens), its chapters read from the spine and its text through the same reader as everything else. Every novel card names the **source it came from**, and the reader keeps your **place inside a chapter**, not just the chapter: one paragraph per chapter, restored when you come back, saved as you scroll.
+**What's new in 2.11.54** — found while testing every tab on a phone. The **Radio bar** no longer sits under the bottom navigation: tuned at the very bottom it was buried behind the nav, so Play and Close were unreachable; it now floats above the nav the way the music bar does, and the grid leaves room for both. A **VyseTV one-series site** that answers an error page no longer becomes a catalog card named after the page's status ("400 | Weeb Central" — live): a title that opens on an HTTP status is never a series, and its card is read once instead of twice. **Local EPUB** chapters open again: the book id kept its `local:` prefix (the key the store holds), so the reader no longer calls a kept book gone, and the chapter is read out of the file with `book.load` instead of asking the network for it. A live station that aborts its first `play()` while it loads is no longer reported as a **refusal** — an AbortError is the stream's own redirect, not a station saying no.
 
 ---
 

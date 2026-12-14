@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { localBookAsNovel, localBookChapters } from '../services/localEpub';
+import { localBookAsNovel, localBookChapters, localChapterTarget } from '../services/localEpub';
 
 /**
  * The shelf's own shapes, which do not open a file: the `.epub` path itself
@@ -31,5 +31,13 @@ describe('a book on this device', () => {
     const chapters = localBookChapters(book);
     expect(chapters.map((chapter) => chapter.title)).toEqual(['Prologue', 'Chapter 1', 'Chapter 2']);
     expect(chapters[1].url).toBe('local:abc#1');
+  });
+
+  it('reads a chapter url back as the book the store holds it under', () => {
+    // The key keeps its `local:` prefix: the store is keyed by it, so a chapter
+    // that dropped it opened a shelf book and was told it was gone.
+    expect(localChapterTarget('local:abc#1')).toEqual({ id: 'local:abc', index: 1 });
+    expect(localChapterTarget('local:abc')).toEqual({ id: 'local:abc', index: 0 });
+    expect(localChapterTarget('https://site.example/book/2')).toBeNull();
   });
 });

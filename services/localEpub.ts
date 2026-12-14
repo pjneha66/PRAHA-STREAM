@@ -153,6 +153,19 @@ export const localBookChapters = (book: LocalBook): NovelChapter[] =>
   book.chapters.map((label, index) => ({ title: label, url: `${book.id}#${index}` }));
 
 /**
+ * A chapter url as the book it belongs to and its place in the spine.
+ *
+ * `local:abc#2` is the third chapter of `local:abc`, and the id keeps its
+ * `local:` prefix: that is the key the store holds, so a chapter that dropped
+ * it looked a kept book up by its bare uuid and called it gone.
+ */
+export function localChapterTarget(url: string): { id: string; index: number } | null {
+  if (!url.startsWith('local:')) return null;
+  const [id, index] = url.split('#');
+  return { id, index: Number(index) || 0 };
+}
+
+/**
  * One chapter's text, as paragraphs.
  *
  * The chapter is loaded through `epubjs`, which hands back the XHTML; the same
@@ -164,10 +177,18 @@ export async function localChapterText(id: string, chapterIndex: number): Promis
   if (!stored) throw new Error('This book is no longer on this device.');
   const book = ePub(stored.bytes.slice(0));
   await book.ready;
-  const section = (book.spine as unknown as { get: (index: number) => unknown }).get(chapterIndex);
+  // The spine must be in before a section is asked for: until it is, the
+  // section carries no reader of its own and falls back to an XHR against a
+  // file that is not there ("Empty Response" live).
+  await (book as unknown as { loaded: { spine: Promise<unknown> } }).loaded.spine;
+  const spine = book.spine as unknown as { get: (index: number) => { href: string } | undefined };
+  const section = spine.get(chapterIndex);
   if (!section) throw new Error('This chapter is missing from the file.');
-  const html = await (section as { render: () => Promise<string> }).render();
-  const paragraphs = htmlToParagraphs(String(html ?? ''));
+  // `book.load` reads the chapter out of the file that is already here; the
+  // section's own `render` looked for it over the network instead.
+  const document = await book.load(String(section.href)) as Document | null;
+  const html = document?.documentElement?.outerHTML ?? '';
+  const paragraphs = htmlToParagraphs(html);
   if (!paragraphs.length) throw new Error('This chapter has no readable text.');
   return paragraphs;
 }

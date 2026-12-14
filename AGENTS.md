@@ -108,6 +108,23 @@ committed), binaries and media are excluded, so the map stays source-level.
 - **Native libraries are prebuilt.** This host is aarch64 and the NDK ships only
   an x86_64 toolchain, so nothing may use `externalNativeBuild` — see
   `docs/NATIVE-BUILD-CONSTRAINTS.md`.
+- **An HTTP status is never a series.** A one-series site that answers an error
+  page names itself `400 | Weeb Central` in its own `<title>`; `oneSeriesCard`
+  drops that title rather than adding a card behind it, and the card is read once
+  per page, not once per pass (`tests/manga-engines.test.ts` holds this).
+- **A local chapter url keeps its book id.** `local:abc#2` belongs to `local:abc`
+  — the key IndexedDB holds; slicing off `local:` looked a kept book up by its
+  bare uuid and called it gone. `localChapterTarget` is the only splitter
+  (`tests/local-epub.test.ts` holds this), and the chapter is read out of the
+  file with `book.load`, not the section's own XHR fallback.
+- **An aborted `play()` is not a refusal.** A live station's first `play()`
+  rejects with `AbortError` while its own redirect restarts the load; the bar
+  keeps loading and the element's `playing` event raises the state. Only a real
+  rejection says "Playback was refused"
+  (`tests/radio-playback.test.ts` holds this).
+- **The fixed bars clear the bottom navigation.** `.radio-bar` sits above it the
+  way `.music-bar` does, or Play and Close vanish under the nav
+  (`tests/radio-bar-css.test.ts` holds this).
 - **The version is declared in four places** (`package.json`,
   `package-lock.json`, `types.ts` `APP_VERSION`, and `versionName` in
   `android/app/build.gradle`); `tests/version.test.ts` pins them together, so a
