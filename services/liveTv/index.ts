@@ -23,6 +23,7 @@ export * from './preferences';
 export * from './hitTags';
 export * from './portalNames';
 export * from './liveFavorites';
+export * from './liveSmartChannels';
 export * from './liveItems';
 export * from './matchFinder';
 export * from './aliveChecker';

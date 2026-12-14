@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.54** · Android phone release: [v2.11.54](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.54)
+Current version: **2.11.55** · Android phone release: [v2.11.55](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.55)
 
-**What's new in 2.11.54** — found while testing every tab on a phone. The **Radio bar** no longer sits under the bottom navigation: tuned at the very bottom it was buried behind the nav, so Play and Close were unreachable; it now floats above the nav the way the music bar does, and the grid leaves room for both. A **VyseTV one-series site** that answers an error page no longer becomes a catalog card named after the page's status ("400 | Weeb Central" — live): a title that opens on an HTTP status is never a series, and its card is read once instead of twice. **Local EPUB** chapters open again: the book id kept its `local:` prefix (the key the store holds), so the reader no longer calls a kept book gone, and the chapter is read out of the file with `book.load` instead of asking the network for it. A live station that aborts its first `play()` while it loads is no longer reported as a **refusal** — an AbortError is the stream's own redirect, not a station saying no.
+**What's new in 2.11.55** — the app now wears VyseTV's look and its Live TV is complete. A soft **amber-to-violet haze** sits behind every page (one fixed layer, never over the content), pages rise 6px into place block by block, and chips and bars change colour on an eased curve. **Smart channel groups** arrive on Live TV's Channels tab: a name and its words gather the built-in catalogue, every M3U playlist and every channel you starred into one list — one entry per stream, favourites first, and a channel's own exclusions travel with the rule. The channels tab filters the catalogue by the group while it is on.
 
 ---
 

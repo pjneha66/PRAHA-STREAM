@@ -34,6 +34,14 @@ committed), binaries and media are excluded, so the map stays source-level.
   (statuses, collections, reading list, history, search, sort).
 - `services/radio*.ts` + `components/RadioView.tsx` — the Radio tab: SomaFM and
   Radio Browser stations over `radioPlayback.ts`, one element, one station.
+- `services/liveTv/liveSmartChannels.ts` + the Channels tab — VyseTV's smart
+  groups: a name and its words gather the built-in catalogue, the M3U playlists
+  and the channels you starred, one entry per stream, favourites first. A
+  channel's own `exclude` words travel with the rule. Kept on the device under
+  `praha.live.smart.v1`; `addSmartRule` is the only writer.
+- `index.css` `.app-haze` — VyseTV's page glow, one fixed layer behind
+  `.app-shell` (the content sits above it). `.main-content > *` rises 6px into
+  place inside `prefers-reduced-motion: no-preference` only.
 - `services/shortsService.ts` + `components/ShortsView.tsx` — the Shorts tab,
   built from the addons already installed. It follows VyseTV's contract: a
   catalog of type `shorts` is one, a plugin whose own `types` name `shorts` does
@@ -125,6 +133,15 @@ committed), binaries and media are excluded, so the map stays source-level.
 - **The fixed bars clear the bottom navigation.** `.radio-bar` sits above it the
   way `.music-bar` does, or Play and Close vanish under the nav
   (`tests/radio-bar-css.test.ts` holds this).
+- **The haze is behind the content, never over it.** `.app-haze` is one fixed,
+  `pointer-events: none` layer at `z-index: 0`, with `.sidebar` and
+  `.main-column` above it at `z-index: 1`; and the entrance motion runs only
+  inside `prefers-reduced-motion: no-preference`
+  (`tests/vyse-look-css.test.ts` holds this).
+- **A smart group is the words, not the label.** The same label replaces the
+  group's keywords rather than adding a second chip, and the same stream is
+  listed once however many lists it is in (favourites first;
+  `tests/live-smart-channels.test.ts` holds this).
 - **The version is declared in four places** (`package.json`,
   `package-lock.json`, `types.ts` `APP_VERSION`, and `versionName` in
   `android/app/build.gradle`); `tests/version.test.ts` pins them together, so a

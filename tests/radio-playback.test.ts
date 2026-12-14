@@ -54,6 +54,11 @@ const station = {
   name: 'SomaFM: Groove Salad',
   streamUrl: 'https://ice.example/station-mp3',
   genre: 'ambient',
+  tags: ['ambient'],
+  country: 'United States',
+  countryCode: 'US',
+  codec: 'mp3',
+  bitrate: 256,
   source: 'somafm' as const,
 };
 

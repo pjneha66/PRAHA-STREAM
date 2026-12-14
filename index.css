@@ -4052,3 +4052,52 @@ html.player-vlc-active .app-shell,
 @media (max-width: 640px) {
   .player-backdrop.is-mini .player-modal.is-mini { width: min(280px, 62vw); }
 }
+
+/* ---- VyseTV's page haze ------------------------------------------------
+   Its pages carry a soft amber-to-violet glow at the top right (its
+   `PageGlow()`), and that is most of what makes the app read as VyseTV: one
+   quiet light behind the content, never over it. Fixed and painted once, not
+   per page, so scrolling costs nothing. Content sits above it. */
+.app-haze {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 46% at 76% -10%, rgba(255, 160, 64, 0.17), transparent 70%),
+    radial-gradient(44% 38% at 98% 2%, rgba(122, 92, 255, 0.12), transparent 72%);
+}
+
+.sidebar, .main-column { position: relative; z-index: 1; }
+
+/* VyseTV's entrance: each block of a page rises 6px and settles in, one after
+   the next (`FadeSlideIn`, 25ms apart). The animation runs once per mount, so a
+   list that re-renders on scroll never re-animates. */
+@keyframes praha-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* `backwards`, never `both`: a filled animation leaves an identity
+     `transform` on the page's root, which then becomes the containing block
+     of every `position: fixed` dialog inside it — the Live TV sheets mounted
+     tens of thousands of points down the page, off the screen. Ending on the
+     element's own (no transform) keeps them on the viewport. */
+  .main-content > * {
+    animation: praha-rise 260ms cubic-bezier(.2, 0, 0, 1) backwards;
+  }
+  .main-content > *:nth-child(2) { animation-delay: 25ms; }
+  .main-content > *:nth-child(3) { animation-delay: 50ms; }
+  .main-content > *:nth-child(4) { animation-delay: 75ms; }
+  .main-content > *:nth-child(5) { animation-delay: 100ms; }
+  .main-content > *:nth-child(n+6) { animation-delay: 125ms; }
+}
+
+/* The chips and the fixed bars answer the pointer the way VyseTV's do: a light
+   tint and an eased colour change, never a jump. */
+.ltv-tab, .filter-chip, .chip, .ltv-chips button, .reading-tab {
+  transition: background-color 150ms cubic-bezier(.2, 0, 0, 1),
+              color 150ms cubic-bezier(.2, 0, 0, 1),
+              border-color 150ms cubic-bezier(.2, 0, 0, 1);
+}

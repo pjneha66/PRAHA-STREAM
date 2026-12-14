@@ -135,6 +135,8 @@ names the behaviour worth copying.
 | Live sport fixtures + which feed carries a game | yes | `services/liveTv/matchFinder.ts`, `relay/` | VyseTV (ESPN scoreboard) |
 | Per-portal favourites, portal browser | yes | `services/liveTv/portalBrowser.ts` | VyseTV |
 | Multi-playlist manager | yes | `services/liveTv/multiPlaylist.ts` | PlayTorrio |
+| Smart keyword groups (catalogue + playlists + favourites) | yes | `services/liveTv/liveSmartChannels.ts` | VyseTV `live_smart_channels.dart` |
+| Live TV sections: Favorites · Matches · Channels · Portals · Playlists | yes | `components/LiveTvView.tsx` | VyseTV `live_tv_page.dart` |
 | YouTube Music browse + lyrics | yes | `services/youtubeService.ts`, `services/music/` | VyseTV |
 | Manga: MangaDex, Comick, Kotatsu, webtoons, Pepper&Carrot | yes | `services/mangaDexService.ts`, `services/comickService.ts` | VyseTV, PlayTorrio |
 | Books + audiobooks + archive scans | yes | `services/novelService.ts`, `services/audiobookService.ts`, `services/archiveService.ts` | VyseTV |

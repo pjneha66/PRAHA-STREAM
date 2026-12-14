@@ -1596,3 +1596,39 @@
   background: rgba(108, 140, 255, 0.1);
   box-shadow: inset 2px 0 0 var(--ltv-accent);
 }
+
+/* ── smart groups: VyseTV's Channels chips, the list they gather ─────────── */
+
+.ltv-smart-row {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* The remove action is quiet until the group is on: it is a link, not a button. */
+.ltv-link-button {
+  border: 0;
+  background: none;
+  padding: 6px 4px;
+  color: var(--ltv-dim);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color 140ms var(--md-sys-motion-easing-emphasized, ease);
+}
+
+.ltv-link-button:hover { color: var(--ltv-text); }
+
+.ltv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ltv-link-button { transition: none; }
+}

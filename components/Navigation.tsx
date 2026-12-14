@@ -200,6 +200,8 @@ const Navigation: React.FC<NavigationProps> = ({
 
   return (
     <div className="app-shell">
+      {/* VyseTV's page haze: one fixed glow behind every page. */}
+      <div className="app-haze" aria-hidden />
       <aside className="sidebar">
         <button className="brand" onClick={() => onNavigate('home')} aria-label="PRAHA home">
           <span className="brand-mark"><span /></span>

@@ -55,6 +55,11 @@ import {
   probeUrl,
   playbackItemOf,
   playbackItemsOf,
+  readSmartRules,
+  addSmartRule,
+  removeSmartRule,
+  smartMatchesFeatured,
+  smartMatchingItems,
   type FavoriteChannel,
   type HardcodedChannel,
   type IptvPlayback,
@@ -64,6 +69,7 @@ import {
   type M3uChannel,
   type M3uPlaylist,
   type ScheduleMatch,
+  type SmartChannelRule,
   type VerifiedPortal,
 } from '../services/iptvService';
 import {
@@ -152,6 +158,11 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
   const [portalDialog, setPortalDialog] = useState<PortalDialog>(null);
   const [playlistDialog, setPlaylistDialog] = useState<PlaylistDialog>(null);
+  // VyseTV's smart groups: keyword chips over the Channels tab, kept on this
+  // device, gathering the catalogue and every list they match.
+  const [smartRules, setSmartRules] = useState<SmartChannelRule[]>(() => readSmartRules());
+  const [smartRuleId, setSmartRuleId] = useState<string | null>(null);
+  const [smartDialog, setSmartDialog] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const refreshPlaylists = useCallback(() => setPlaylists(IptvStore.loadPlaylists()), []);
@@ -231,8 +242,10 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
   /** VyseTV's Channels tab: the curated catalogue, grouped by category. */
   const catalog = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const rule = smartRules.find((entry) => entry.id === smartRuleId) ?? null;
     const byCategory = new Map<string, HardcodedChannel[]>();
     for (const channel of HardcodedChannels.all) {
+      if (rule && !smartMatchesFeatured(rule, channel)) continue;
       if (query && !`${channel.name} ${channel.shortName} ${channel.category} ${channel.keywords.join(' ')}`.toLowerCase().includes(query)) {
         continue;
       }
@@ -241,7 +254,18 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
       byCategory.set(channel.category, list);
     }
     return [...byCategory.entries()];
-  }, [search]);
+  }, [search, smartRules, smartRuleId]);
+
+  // The lists one smart group gathers: the channels you starred and every M3U
+  // playlist you loaded, one entry per stream — VyseTV's `matchingItems`.
+  const activeSmartRule = useMemo(
+    () => smartRules.find((entry) => entry.id === smartRuleId) ?? null,
+    [smartRules, smartRuleId],
+  );
+  const smartItems = useMemo(
+    () => (activeSmartRule ? smartMatchingItems(activeSmartRule, playlists, favorites) : []),
+    [activeSmartRule, playlists, favorites],
+  );
 
   // One store for favourites, the one the Favorites tab reads: `LiveFavorites`
   // already keeps the key, the title, the picture and the address, so there is
@@ -565,6 +589,52 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
               }}
             />
           </div>
+
+          {/* VyseTV's smart groups: a name and its words gather the catalogue
+              and every list they match, one chip each. */}
+          <div className="ltv-toolbar-row ltv-smart-row">
+            <ToolButton icon={Sparkles} label="New smart group" onClick={() => setSmartDialog(true)} />
+            {smartRules.map((rule) => (
+              <FilterChipPill
+                key={rule.id}
+                label={rule.label}
+                selected={smartRuleId === rule.id}
+                onClick={() => setSmartRuleId((current) => (current === rule.id ? null : rule.id))}
+              />
+            ))}
+            {activeSmartRule ? (
+              <button
+                type="button"
+                className="ltv-link-button"
+                onClick={() => {
+                  setSmartRules(removeSmartRule(activeSmartRule.id));
+                  setSmartRuleId(null);
+                }}
+              >
+                Remove group
+              </button>
+            ) : null}
+          </div>
+
+          {activeSmartRule && smartItems.length ? (
+            <>
+              <ShelfHeader>{`${activeSmartRule.label} · Playlists & Favorites`}</ShelfHeader>
+              <div className="ltv-list">
+                {smartItems.map((item) => (
+                  <InfoTile
+                    key={item.url}
+                    title={item.title}
+                    lines={item.subtitle ? [item.subtitle] : []}
+                    onClick={() => playItem(item, smartItems)}
+                  />
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          {activeSmartRule && smartItems.length === 0 && catalog.length > 0 ? (
+            <StatusLine text={`No playlist or favourite channel matches "${activeSmartRule.label}" yet.`} />
+          ) : null}
 
           {channels.length === 0 && controller.verified.length === 0 ? (
             <StatusLine text="Channels are found by searching your IPTV portals. Add or find portals in the Portals tab first." />
@@ -997,6 +1067,26 @@ export default function LiveTvView({ onPlayStream, playerSettings, onPlayerSetti
           confirmLabel="Add"
           onSubmit={(values) => void addPlaylist(values, 'paste')}
           onClose={() => setPlaylistDialog(null)}
+        />
+      ) : null}
+
+      {smartDialog ? (
+        <FieldsDialog
+          title="Smart channel group"
+          description="Channels whose name carries one of these words join the group — the catalogue, your playlists and your favourites."
+          fields={[
+            { key: 'label', label: 'Name', hint: 'Motorsports' },
+            { key: 'keywords', label: 'Keywords, comma-separated', hint: 'F1, MotoGP' },
+          ]}
+          confirmLabel="Save"
+          onSubmit={(values) => {
+            const next = addSmartRule(values.label, values.keywords.split(','));
+            setSmartRules(next);
+            const added = next.find((rule) => rule.label === values.label.trim());
+            setSmartRuleId(added?.id ?? null);
+            setSmartDialog(false);
+          }}
+          onClose={() => setSmartDialog(false)}
         />
       ) : null}
     </div>
