@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.50** · Android phone release: [v2.11.50](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.50)
+Current version: **2.11.51** · Android phone release: [v2.11.51](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.51)
 
-**What's new in 2.11.50** — Details pages show multi-source MDBList ratings (RT, Metacritic, Trakt, Letterboxd, MAL) and mirror your watchlist when an MDBList key is set; Premiumize joins Real-Debrid, AllDebrid and TorBox as a debrid provider. The player adds night-mode audio levelling, lock-screen/now-playing metadata, tunable buffers, a startup watchdog with failure recovery, an HLS SPS/PPS fix, a browser User-Agent fallback on 403/428, and correct subtitle charset and RTL handling.
+**What's new in 2.11.51** — Manga reaches all **308** of VyseTV's sites through the Manga page's new **Vyse sites** source (Madara, MangaThemesia, one-series, Blogger, GigaViewer, FoOlSlide, Guya, MangaPark, Flame Comics, MangaBats, MangaKatana, MangaTown, FoxHere, MangaHubSite and MANGA Plus), read with a protobuf reader, a JavaScript unpacker and an AES-GCM opener. Two new tabs — **Radio** (SomaFM and Radio Browser) and **Shorts** (the short films in your own catalogs) — and the **Library** rebuilt in the same language. The player gains chapter marks, a subtitle sync panel, an ASS style menu, a mini player, two upscaling shaders and refresh-rate matching. Novels run LNReader plugins, audiobooks reach all nine sources, and torrent playback stops opening an `.nfo` or an extra instead of the film.
 
 ---
 
