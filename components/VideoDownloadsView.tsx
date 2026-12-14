@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DownloadCloud } from 'lucide-react';
 import { bridgeRpcAvailable } from '../services/androidBridge';
 import {
   allVideoDownloads, canDownloadVideo, DOWNLOADS_CHANGED, getVideoDownloadStatus, planVideoDownload,
   queueVideoDownloads, useVideoDownload, videoDownloads, type VideoDownloadStatus,
 } from '../services/videoDownloads';
+import { formatEta, formatSpeed, readSpeed, type Reading, type Sample } from '../services/downloadEngine';
 import type { StreamResult } from '../types';
 
 export default function VideoDownloadsView() {
@@ -14,6 +15,9 @@ export default function VideoDownloadsView() {
   const [url, setUrl] = useState('');
   const [queueing, setQueueing] = useState(false);
   const [exportCopy, setExportCopy] = useState(false);
+  // Gopeed's panel reads a speed and a time left from the bytes it has seen.
+  const samples = useRef<Record<string, Sample[]>>({});
+  const [readings, setReadings] = useState<Record<string, Reading>>({});
 
   useEffect(() => {
     if (!bridgeRpcAvailable()) return;
@@ -31,6 +35,21 @@ export default function VideoDownloadsView() {
         if (active) {
           setItems(downloads);
           setStatus(Object.fromEntries(values));
+          // The same poll feeds the engine: two samples are a speed, and the
+          // speed with the total is a time left.
+          const now = Date.now();
+          const next: Record<string, Reading> = {};
+          for (const [id, value] of values) {
+            const list = samples.current[id] ?? [];
+            const bytes = (value as VideoDownloadStatus).bytes || 0;
+            if ((value as VideoDownloadStatus).state === 'downloading') list.push({ bytes, at: now });
+            else samples.current[id] = [];
+            samples.current[id] = list.slice(-12);
+            if (list.length > 1) {
+              next[id] = readSpeed(samples.current[id], (value as VideoDownloadStatus).total || 0);
+            }
+          }
+          setReadings(next);
         }
       } finally {
         updating = false;
@@ -98,7 +117,10 @@ export default function VideoDownloadsView() {
         const done = progress?.duration ? progress.downloadedDuration : progress?.bytes;
         return <article className="extension-card" key={id}>
           <h3>{title}</h3>
-          <p>{progress?.state ?? 'Checking…'}</p>
+          <p>
+            {progress?.state ?? 'Checking…'}
+            {progress?.state === 'downloading' && readings[id] ? ` · ${formatSpeed(readings[id].speed)} · ${formatEta(readings[id].eta)} left` : ''}
+          </p>
           {progress?.state === 'downloading' && <progress aria-label="Download progress" value={total > 0 ? done : undefined} max={total > 0 ? total : undefined} />}
           {progress?.error && <p>{progress.error}</p>}
           <div className="directory-actions">

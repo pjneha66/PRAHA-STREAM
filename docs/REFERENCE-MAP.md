@@ -141,7 +141,7 @@ names the behaviour worth copying.
 | MeeTune equalizer: ten bands, presets, applied live | yes | `services/music/equalizer.ts`, `services/music/audioGraph.ts` | meetube (MeeTune) |
 | MeeTune speed 0.25x–4x, Nightcore / Slowed + reverb | yes | `services/music/equalizer.ts`, `MusicPlayerProvider.tsx` | meetube (MeeTune) |
 | MeeTune volume to 200% (boost after the bands) | yes | `services/music/equalizer.ts`, `services/music/audioGraph.ts` | meetube (MeeTune) |
-| MeeTube Most replayed graph | **no** — needs YouTube's own heatmap | — | meetube |
+| MeeTube Most replayed graph | yes | `services/youtubeHeat.ts`, the watch page | meetube (Innertube `heatMarkers`) |
 | DeArrow titles and thumbnails | **no** — needs the DeArrow API over Innertube ids | — | meetube |
 | Community posts, live chat, channel posts | **no** — needs a signed-in YouTube session | — | meetube |
 | AI Karaoke (vocal removal), MeeTuneMix crossfade | **no** — needs stem separation and two elements | — | meetube |
@@ -151,6 +151,9 @@ names the behaviour worth copying.
 | Manga: MangaDex, Comick, Kotatsu, webtoons, Pepper&Carrot | yes | `services/mangaDexService.ts`, `services/comickService.ts` | VyseTV, PlayTorrio |
 | Books + audiobooks + archive scans | yes | `services/novelService.ts`, `services/audiobookService.ts`, `services/archiveService.ts` | VyseTV |
 | Downloads: direct, HLS with tracks, torrent | yes | `services/videoDownloads.ts`, `android/…/VideoDownloads.java` | VyseTV |
+| Gopeed's engine: ranges over connections, resume, a queue, retries | yes | `services/downloadEngine.ts` | Gopeed (`pkg/download`) |
+| Gopeed's speed, time left and byte formatting | yes | `services/downloadEngine.ts`, `VideoDownloadsView.tsx` | Gopeed |
+| Gopeed's BitTorrent/FTP and its own web UI | **no** — the native downloader is HTTP only | — | Gopeed |
 | Media servers: **Jellyfin** | yes | `services/jellyfinService.ts` | VyseTV |
 | Media servers: Plex, Emby | **no** | — | VyseTV |
 | Party: profiles, friends, DMs, rooms, voice | **no** | — | VyseTV + vyseserver |

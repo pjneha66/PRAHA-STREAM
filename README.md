@@ -4,9 +4,9 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 **No media is bundled in this repository.** Every title, poster, trailer, cast list, rating, and backdrop is fetched live from TMDB with your own API key, and every stream comes from the addons/repositories you install.
 
-Current version: **2.11.56** · Android phone release: [v2.11.56](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.56)
+Current version: **2.11.57** · Android phone release: [v2.11.57](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.57)
 
-**What's new in 2.11.56** — [MeeTube](https://github.com/yashoncode/meetube)'s **sound** reaches MeeTune. The Now Playing sheet carries its **equalizer** — ten bands, nine presets (Flat, Bass boost, Vocal, Rock, Jazz, Classical, Electronic, Podcast, Loudness), applied live through Web Audio — and its **speed**, 0.25x to 4x in 0.01 steps, with **Nightcore** above 1x and **Slowed + reverb** below it. Volume goes to **200%**, the part above 100% carried by a gain node after the bands. A device without Web Audio keeps playing without the equalizer rather than losing the song.
+**What's new in 2.11.57** — **Most replayed** from YouTube's own watch page: the heat windows arrive in the player response, so the watch page draws them as a bar and a tap jumps to the peak ("Most replayed · 1:00"); a video without a graph, or a flat one, draws nothing. And the **Downloads** tab reads like [Gopeed](https://github.com/GopeedLab/gopeed)'s panel — a speed and a time left from the bytes it has seen, from the same engine that plans a range per connection, resumes each from its own offset, starts the next queued task while the list is not full, and waits longer for each retry.
 
 ---
 

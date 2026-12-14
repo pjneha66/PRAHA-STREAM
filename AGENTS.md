@@ -42,6 +42,16 @@ committed), binaries and media are excluded, so the map stays source-level.
 - `index.css` `.app-haze` — VyseTV's page glow, one fixed layer behind
   `.app-shell` (the content sits above it). `.main-content > *` rises 6px into
   place inside `prefers-reduced-motion: no-preference` only.
+- `services/youtubeHeat.ts` + the watch page — YouTube's **Most replayed**:
+  its heat windows arrive inside the `player` response (`heatMarkers`), so the
+  parse walks the whole tree; the windows are even, which is why the duration is
+  the last start plus one step. A video without a graph, or a flat one, draws
+  nothing. `tests/youtube-heat.test.ts` holds this.
+- `services/downloadEngine.ts` + the Downloads tab — Gopeed's engine, as
+  decisions: a range per connection, each resuming from its own offset, the
+  queue's next task while fewer than the limit run, the retry waits, and the
+  speed and time left from the bytes the panel has seen. The downloading stays
+  native; `tests/download-engine.test.ts` holds the decisions.
 - `services/shortsService.ts` + `components/ShortsView.tsx` — the Shorts tab,
   built from the addons already installed. It follows VyseTV's contract: a
   catalog of type `shorts` is one, a plugin whose own `types` name `shorts` does
@@ -142,6 +152,13 @@ committed), binaries and media are excluded, so the map stays source-level.
   group's keywords rather than adding a second chip, and the same stream is
   listed once however many lists it is in (favourites first;
   `tests/live-smart-channels.test.ts` holds this).
+- **A heat map is data, never a guess.** The brightest window is "Most
+  replayed"; a flat map (under 0.05) has none, and a bar joins equal neighbours
+  rather than drawing a sliver per window
+  (`tests/youtube-heat.test.ts` holds this).
+- **A resumed task fetches only what is missing.** A slice already finished is
+  left out and a part one is trimmed to its offset — a resume that restarts the
+  range re-downloads the file (`tests/download-engine.test.ts` holds this).
 - **The version is declared in four places** (`package.json`,
   `package-lock.json`, `types.ts` `APP_VERSION`, and `versionName` in
   `android/app/build.gradle`); `tests/version.test.ts` pins them together, so a

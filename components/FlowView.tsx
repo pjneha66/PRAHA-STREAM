@@ -13,6 +13,7 @@ import {
   youtubeChannelUrl, youtubeEmbedUrl, youtubeWatchUrl,
   type YtChannelFeed, type YtDetail, type YtHome, type YtSearchResult, type YtShelf, type YtVideo,
 } from '../services/youtubeService';
+import { heatSegments, mostReplayed, mostReplayedLabel } from '../services/youtubeHeat';
 import {
   DEFAULT_MIRRORS, durationSeconds, flowChannel, flowDetail, flowHome, flowHomeViaMirror, flowMusicHome, flowMusicSearch,
   flowMusicViaMirror, flowSearch, isMusicVideo, lastProbeLog, normalizeMirrorUrl, probeMirrors,
@@ -826,6 +827,37 @@ const FlowView: React.FC<FlowViewProps> = ({ onPlay, onEmbed }) => {
                 <div className="yt-cc-badge"><Captions size={12} /> {prefs.captionLanguage.toUpperCase()}</div>
               )}
             </div>
+
+            {/* YouTube's own "Most replayed": the heat map over a bar, and a
+                tap jumps to its peak. A video without one draws nothing. */}
+            {playerMode === 'stream' && detail?.heat ? (() => {
+              const peak = mostReplayed(detail.heat);
+              if (!peak) return null;
+              return (
+                <div className="yt-heat">
+                  <button
+                    type="button"
+                    className="yt-heat-bar"
+                    aria-label={mostReplayedLabel(peak)}
+                    onClick={() => {
+                      if (videoRef.current) videoRef.current.currentTime = peak.startMs / 1000;
+                    }}
+                  >
+                    {heatSegments(detail.heat).map((band, index) => (
+                      <span
+                        key={index}
+                        style={{
+                          left: `${band.from * 100}%`,
+                          width: `${band.width * 100}%`,
+                          opacity: 0.28 + band.intensity * 0.72,
+                        }}
+                      />
+                    ))}
+                  </button>
+                  <span className="yt-heat-label">{mostReplayedLabel(peak)}</span>
+                </div>
+              );
+            })() : null}
 
             {/* player toolbar: quality + settings, never covering the picture */}
             {detailState === 'idle' && detail && (

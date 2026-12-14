@@ -18,6 +18,8 @@
 
 import { nativeFetchText } from './androidBridge';
 
+import { parseHeatMarkers, type HeatMap } from './youtubeHeat';
+
 const INNERTUBE_ORIGIN = 'https://www.youtube.com';
 const INNERTUBE_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
 const CLIENT_VERSION = '2.20240101.00.00';
@@ -114,6 +116,8 @@ export interface YtDetail {
   comments: YtComment[];
   related: YtVideo[];
   chapters: YtChapter[];
+  /** YouTube's own heat map for the graph over the seek bar, when it has one. */
+  heat?: HeatMap | null;
   /** Streamable audio-only URLs, best first. */
   audioTracks: YtMediaTrack[];
   /** Streamable muxed (video+audio) URLs, best first — used when the embed refuses. */
@@ -699,6 +703,8 @@ export async function fetchYoutubeDetail(videoId: string): Promise<YtDetail> {
     comments,
     related,
     chapters,
+    // "Most replayed" rides in the player response beside the chapters.
+    heat: parseHeatMarkers(watch),
     audioTracks,
     videoTracks,
     playbackUrl,
