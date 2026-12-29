@@ -55,7 +55,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.grid_view_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Everything in PRAHA STREAM, one place.'), findsOneWidget);
-    for (final label in ['Radio', 'Manga', 'Books', 'Shorts', 'Calendar', 'Extensions', 'Settings']) {
+    for (final label in ['Anime', 'Music', 'Audiobooks', 'Radio', 'Manga', 'Books', 'Shorts', 'Calendar', 'Extensions', 'Settings']) {
       expect(find.text(label), findsOneWidget, reason: '$label tile should be in the More hub');
     }
 

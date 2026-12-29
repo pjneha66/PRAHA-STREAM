@@ -3,10 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../navigation.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
+import 'anime_screen.dart';
+import 'audiobooks_screen.dart';
 import 'books_screen.dart';
 import 'calendar_screen.dart';
 import 'extensions_screen.dart';
 import 'manga_screen.dart';
+import 'music_screen.dart';
 import 'radio_screen.dart';
 import 'settings_screen.dart';
 import 'shorts_screen.dart';
@@ -33,6 +36,9 @@ class MoreScreen extends StatelessWidget {
     final topInset = MediaQuery.paddingOf(context).top;
 
     final entries = <_MoreEntry>[
+      _MoreEntry('Anime', 'AniList catalog · streams from addons', Icons.animation_rounded, (_) => const AnimeScreen()),
+      _MoreEntry('Music', 'Audius free full tracks & queue player', Icons.music_note_rounded, (_) => const MusicScreen()),
+      _MoreEntry('Audiobooks', 'LibriVox free audiobooks & chapter player', Icons.headphones_rounded, (_) => const AudiobooksScreen()),
       _MoreEntry('Radio', 'SomaFM & Radio Browser stations', Icons.radio_rounded, (_) => const RadioScreen()),
       _MoreEntry('Manga', 'MangaDex catalog, chapters & reader', Icons.menu_book_rounded, (_) => const MangaScreen()),
       _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
@@ -91,7 +97,7 @@ class MoreScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Anime · Music · Audiobooks · Comics · Novels · Downloads · Dub Studio · Telegram · Collections · smart Live TV groups · profiles/PIN · CloudStream, Nuvio & Hikari extensions',
+                  'Comics · Novels · the rest of the manga sites · Downloads · Dub Studio · Telegram · Collections · smart Live TV groups · profiles/PIN · CloudStream, Nuvio & Hikari extensions · the native mpv/Media3 stack',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],

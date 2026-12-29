@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.1.0, preview)
+# PRAHA STREAM — Flutter (v3.2.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,20 +8,26 @@ build signed with the release key installs straight over the old Capacitor app.
 > app with every release, but is not at parity yet. The complete PRAHA STREAM is
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed.
-> Not yet ported to Flutter: Anime (AniList), Music, Audiobooks, Comics, Novels
-> (LNReader plugins), Manga beyond MangaDex, Downloads, Dub Studio, Telegram,
+> Not yet ported to Flutter: Comics, Novels (LNReader plugins), the rest of the
+> manga sites (MangaDex is the reader so far), Downloads, Dub Studio, Telegram,
 > Collections, smart Live TV groups / Xtream portals, profiles/PIN,
 > CloudStream/Nuvio/Hikari extensions and the native mpv/Media3/TorrServer stack.
 >
-> Ported in 3.1.0: the **More** hub and five new sections — **Radio**
-> (SomaFM + Radio Browser, favourites/recents/custom streams, audioplayers
-> playback), **Manga** (MangaDex browse/search, chapters, full-page reader,
-> Continue shelf), **Books** (Project Gutenberg via Gutendex + built-in text
-> reader), **Shorts** (short-film catalogs from installed Stremio addons,
-> including catalog upgrading for older installs) and **Release Calendar**
-> (SIMKL anime + TMDB films/series with region and Today/Tomorrow buckets).
+> Ported in 3.1.0: the **More** hub and five sections — **Radio** (SomaFM +
+> Radio Browser, favourites/recents/custom streams, audioplayers playback),
+> **Manga** (MangaDex browse/search, chapters, full-page reader, Continue
+> shelf), **Books** (Project Gutenberg via Gutendex + built-in text reader),
+> **Shorts** (short-film catalogs from installed Stremio addons, including
+> catalog upgrading for older installs) and **Release Calendar** (SIMKL anime +
+> TMDB films/series with region and Today/Tomorrow buckets).
+>
+> Ported in 3.2.0: **Anime** (AniList trending/popular/search, detail page,
+> Watch resolving the IMDb id through Cinemeta and opening the stream sheet),
+> **Music** (Audius free full tracks: trending by genre, search, a queue player
+> with auto-next, prev/next) and **Audiobooks** (LibriVox: latest list, title
+> and author search, chapter player with auto-next and prev/next).
 
-## What is in 3.1.0
+## What is in 3.2.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a

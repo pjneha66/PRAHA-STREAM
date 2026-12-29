@@ -10,7 +10,7 @@ import 'builtin_tmdb.dart';
 import 'radio_service.dart';
 import 'tmdb_client.dart';
 
-const String kAppVersion = '3.1.0';
+const String kAppVersion = '3.2.0';
 
 /// One unmodifiable snapshot of everything the Settings screen owns.
 @immutable
