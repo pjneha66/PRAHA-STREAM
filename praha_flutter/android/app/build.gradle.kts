@@ -108,6 +108,9 @@ dependencies {
     // The API real .cs3 files link against, built from upstream's library
     // sources into an AAR, plus the runtime libraries that API uses.
     implementation(files("libs/cloudstream-lib.aar"))
+    // ── Playback engine 2: mpv ──
+    // libmpv + FFmpeg + libass + libdovi, statically linked into libmpv.so.
+    implementation("edde746:mpv-android:d633bbc71269@aar")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.annotation:annotation:1.10.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")

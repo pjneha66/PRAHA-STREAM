@@ -367,6 +367,43 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 14),
+                  Divider(color: colors.line, height: 1),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      _RowIcon(
+                        icon: Icons.movie_filter_rounded,
+                        active: app.settings.preferMpv,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Prefer mpv engine',
+                              style: context.texts.titleSmall?.copyWith(
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Play network streams with libmpv instead of Media3.',
+                              style: context.texts.bodySmall?.copyWith(
+                                color: colors.mutedDim,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: app.settings.preferMpv,
+                        onChanged: app.setPreferMpv,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

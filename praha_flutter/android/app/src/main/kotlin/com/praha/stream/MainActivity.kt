@@ -156,6 +156,62 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                 else -> result.notImplemented()
             }
         }
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "praha/mpv-view", com.praha.stream.mpv.MpvPlatformViewFactory(applicationContext)
+        )
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/mpv").setMethodCallHandler { call, result ->
+            val engine = com.praha.stream.mpv.MpvEngine
+            when (call.method) {
+                "initialize" -> {
+                    engine.initialize(applicationContext)
+                    result.success(null)
+                }
+                "load" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val headers = HashMap<String, String>()
+                    call.argument<Map<String, Any?>>("headers")?.forEach { (key, value) ->
+                        if (value != null) headers[key] = value.toString()
+                    }
+                    val start = (call.argument<Number>("startSeconds") ?: 0).toDouble()
+                    engine.load(url, headers, start)
+                    result.success(null)
+                }
+                "play" -> {
+                    engine.command("set", "pause", "no")
+                    result.success(null)
+                }
+                "pause" -> {
+                    engine.command("set", "pause", "yes")
+                    result.success(null)
+                }
+                "seek" -> {
+                    val ms = (call.argument<Number>("timeMs") ?: 0).toDouble()
+                    val relative = call.argument<Boolean>("relative") ?: false
+                    engine.command("seek", (ms / 1000.0).toString(), if (relative) "relative" else "absolute")
+                    result.success(null)
+                }
+                "setVolume" -> {
+                    val volume = call.argument<Number>("volume") ?: 100
+                    engine.command("set", "volume", volume.toString())
+                    result.success(null)
+                }
+                "setRate" -> {
+                    val rate = call.argument<Number>("rate") ?: 1.0
+                    engine.command("set", "speed", rate.toString())
+                    result.success(null)
+                }
+                "stop" -> {
+                    engine.stop()
+                    result.success(null)
+                }
+                "release" -> {
+                    engine.release()
+                    result.success(null)
+                }
+                "state" -> result.success(engine.state().toString())
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/native").setMethodCallHandler { call, result ->
             when (call.method) {
                 "invoke" -> {

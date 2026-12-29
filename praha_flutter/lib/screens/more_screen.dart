@@ -102,7 +102,7 @@ class MoreScreen extends StatelessWidget {
           },
         ),
         const SizedBox(height: 26),
-        const SectionHeader(title: 'Coming next to this preview', caps: true),
+        const SectionHeader(title: 'The full port list', caps: true),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: PrahaSpace.pageH),
           child: GlassCard(
@@ -112,12 +112,12 @@ class MoreScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Still being ported from the full 2.11.59 app:',
+                  'Everything the full 2.11.59 app has is now in this preview:',
                   style: context.texts.bodySmall?.copyWith(color: colors.muted),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'The native mpv engine (Media3/ExoPlayer and TorrServer now ship in this build)',
+                  'Comics · Novels · all 308 manga sites · Downloads · Dub Studio · Profiles/PIN · CloudStream, Nuvio & Hikari extensions · TorrServer · Media3 & mpv playback',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],

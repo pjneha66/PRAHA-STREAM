@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.6.0, preview)
+# PRAHA STREAM — Flutter (v3.7.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,8 +8,16 @@ build signed with the release key installs straight over the old Capacitor app.
 > app with every release, but is not at parity yet. The complete PRAHA STREAM is
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed.
-> Not yet ported to Flutter: the native mpv engine (playback runs through
-> Media3/ExoPlayer via video_player, and TorrServer ships for torrent sources).
+> Every feature on the port list is now in this preview; the full 2.11.59 app
+> above stays the default download and update target while this one stabilises.
+>
+> Ported in 3.7.0: the **native mpv engine** — libmpv from the same mpv-android
+> AAR the full app ships, hosted in a Flutter platform view with the same
+> option set (GL output, hardware decoder chain, cache/read-ahead, no unused
+> built-in scripts), a glass mpv player screen with the same queue fallback,
+> double-tap/±10s seek, speed and resume, an engine switch in the Media3 player
+> ('Play with mpv') and a "Prefer mpv engine" setting. Media3/ExoPlayer remains
+> the default player engine.
 >
 > Ported in 3.6.0: **CloudStream extensions** (the native host is back: the
 > CloudStream API library AAR is bundled, .cs3 extensions are installed from
@@ -76,7 +84,7 @@ build signed with the release key installs straight over the old Capacitor app.
 > in release order); and **Telegram** (public t.me channel video previews with
 > saved channels, Load older and in-app playback).
 
-## What is in 3.6.0
+## What is in 3.7.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a

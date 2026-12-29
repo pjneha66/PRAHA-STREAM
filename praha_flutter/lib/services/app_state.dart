@@ -13,7 +13,7 @@ import 'radio_service.dart';
 import 'tmdb_client.dart';
 import 'xtream_service.dart';
 
-const String kAppVersion = '3.6.0';
+const String kAppVersion = '3.7.0';
 
 /// One profile on this device: its own name, avatar and PIN, and its own slice
 /// of the app's data (watchlist, progress, sources, settings).
@@ -57,6 +57,7 @@ class AppSettings {
   final String tmdbKey;
   final String accentId;
   final bool reduceMotion;
+  final bool preferMpv;
   final List<Addon> addons;
   final List<String> playlists;
 
@@ -64,6 +65,7 @@ class AppSettings {
     this.tmdbKey = '',
     this.accentId = 'aurora',
     this.reduceMotion = false,
+    this.preferMpv = false,
     this.addons = const [],
     this.playlists = const [],
   });
@@ -74,6 +76,7 @@ class AppSettings {
     String? tmdbKey,
     String? accentId,
     bool? reduceMotion,
+    bool? preferMpv,
     List<Addon>? addons,
     List<String>? playlists,
   }) =>
@@ -81,6 +84,7 @@ class AppSettings {
         tmdbKey: tmdbKey ?? this.tmdbKey,
         accentId: accentId ?? this.accentId,
         reduceMotion: reduceMotion ?? this.reduceMotion,
+        preferMpv: preferMpv ?? this.preferMpv,
         addons: addons ?? this.addons,
         playlists: playlists ?? this.playlists,
       );
@@ -89,6 +93,7 @@ class AppSettings {
         'tmdb_key': tmdbKey,
         'accent_id': accentId,
         'reduce_motion': reduceMotion,
+        'prefer_mpv': preferMpv,
         'addons': addons.map((a) => a.toJson()).toList(),
         'playlists': playlists,
       };
@@ -97,6 +102,7 @@ class AppSettings {
         tmdbKey: (json['tmdb_key'] as String?) ?? '',
         accentId: (json['accent_id'] as String?) ?? 'aurora',
         reduceMotion: (json['reduce_motion'] as bool?) ?? false,
+        preferMpv: (json['prefer_mpv'] as bool?) ?? false,
         addons: (json['addons'] as List?)
                 ?.whereType<Map>()
                 .map((entry) => Addon.tryFromJson(Map<String, dynamic>.from(entry)))
@@ -713,6 +719,12 @@ class AppState extends ChangeNotifier {
   void setReduceMotion(bool value) {
     if (_settings.reduceMotion == value) return;
     _settings = _settings.copyWith(reduceMotion: value);
+    _saveSettings();
+  }
+
+  void setPreferMpv(bool value) {
+    if (_settings.preferMpv == value) return;
+    _settings = _settings.copyWith(preferMpv: value);
     _saveSettings();
   }
 

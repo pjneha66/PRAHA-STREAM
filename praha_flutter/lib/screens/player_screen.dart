@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/media_item.dart';
+import '../navigation.dart';
 import '../services/app_state.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
+import 'mpv_player_screen.dart';
 
 /// One playable stream plus the context needed to save progress and label it.
 @immutable
@@ -40,10 +42,14 @@ const List<double> _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// (or the user skips it) the next one starts on its own — the best source
 /// plays first and a broken one gives way without leaving the film.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.queue, this.initialIndex = 0});
+  const PlayerScreen({super.key, required this.queue, this.initialIndex = 0, this.forceMedia3 = false});
 
   final List<PlaybackSource> queue;
   final int initialIndex;
+
+  /// Set when the user switched back from mpv, so the default-engine setting
+  /// does not bounce the screen straight to mpv again.
+  final bool forceMedia3;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -134,6 +140,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _initializing = false;
         _error = 'No playable source was provided.';
       });
+      return;
+    }
+    final autoSource = widget.queue[_index.clamp(0, widget.queue.length - 1)];
+    if (!widget.forceMedia3 &&
+        (_app?.settings.preferMpv ?? false) &&
+        Platform.isAndroid &&
+        RegExp(r'^https?://').hasMatch(autoSource.url)) {
+      if (mounted) {
+        Navigator.of(context).pushReplacement(
+          prahaRoute(MpvPlayerScreen(queue: widget.queue, initialIndex: _index)),
+        );
+      }
       return;
     }
     setState(() {
@@ -614,6 +632,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     iconSize: 20,
                     tooltip: 'Next source',
                     onTap: _switchSource,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (Platform.isAndroid && _source != null && RegExp(r'^https?://').hasMatch(_source!.url)) ...[
+                  GlassIconButton(
+                    icon: Icons.video_settings_rounded,
+                    size: 40,
+                    iconSize: 19,
+                    tooltip: 'Play with mpv',
+                    onTap: () {
+                      _persistProgressIfPossible();
+                      Navigator.of(context).pushReplacement(
+                        prahaRoute(MpvPlayerScreen(queue: widget.queue, initialIndex: _index)),
+                      );
+                    },
                   ),
                   const SizedBox(width: 8),
                 ],
