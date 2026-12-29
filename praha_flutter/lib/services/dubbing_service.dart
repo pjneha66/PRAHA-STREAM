@@ -270,4 +270,15 @@ class DubTts {
       // Nothing was speaking.
     }
   }
+
+  /// Google Translate's voice, synthesized natively and returned as MP3 bytes.
+  static Future<List<int>?> googleVoice(String text, String language) async {
+    try {
+      final encoded = await _channel.invokeMethod<String>('googleVoice', {'text': text, 'language': language});
+      if (encoded == null || encoded.isEmpty) return null;
+      return base64Decode(encoded);
+    } catch (_) {
+      return null;
+    }
+  }
 }

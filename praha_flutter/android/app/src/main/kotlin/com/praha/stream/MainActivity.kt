@@ -1,7 +1,14 @@
 package com.praha.stream
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.speech.tts.TextToSpeech
+import android.util.Rational
+import com.praha.stream.nowplaying.NowPlayingPayload
+import com.praha.stream.nowplaying.NowPlayingState
+import com.praha.stream.nowplaying.PrahaNowPlayingService
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
@@ -15,6 +22,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: Triple<String, String, Double>? = null
+    private var nowPlayingChannel: MethodChannel? = null
 
     private val nativeExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
         4, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>(64)
@@ -153,6 +161,82 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                     pendingSpeak = null
                     result.success(null)
                 }
+                "googleVoice" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val language = call.argument<String>("language") ?: "en"
+                    nativeExecutor.execute {
+                        try {
+                            val encoded = com.praha.stream.dub.GoogleDubVoice.synthesize(text, language)
+                            runOnUiThread { result.success(encoded) }
+                        } catch (t: Throwable) {
+                            val message = t.cause?.message ?: t.message ?: "Google voice failed"
+                            runOnUiThread { result.error("dub_voice", message, null) }
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+        // Lock-screen / notification transport controls for the Flutter player.
+        nowPlayingChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/nowplaying")
+        PrahaNowPlayingService.listener = { action, value ->
+            runOnUiThread {
+                val payload = HashMap<String, Any?>()
+                payload["action"] = action
+                if (value != null) payload["value"] = value
+                nowPlayingChannel?.invokeMethod("control", payload)
+            }
+        }
+        nowPlayingChannel?.setMethodCallHandler { call, result ->
+            val args: Map<*, *> = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
+            when (call.method) {
+                "show", "update" -> {
+                    val title = args["title"]?.toString()?.trim().orEmpty()
+                    if (title.isEmpty()) {
+                        NowPlayingState.payload = null
+                        PrahaNowPlayingService.hide(this)
+                    } else {
+                        NowPlayingState.payload = NowPlayingPayload(
+                            title = title,
+                            subtitle = args["subtitle"]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                            artworkUrl = args["artworkUrl"]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                            isPlaying = args["isPlaying"] == true,
+                            positionMs = (args["positionMs"] as? Number)?.toLong() ?: 0L,
+                            durationMs = (args["durationMs"] as? Number)?.toLong() ?: 0L,
+                        )
+                        PrahaNowPlayingService.publish(this)
+                    }
+                    result.success(null)
+                }
+                "hide" -> {
+                    NowPlayingState.payload = null
+                    PrahaNowPlayingService.hide(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/ui").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pipAvailable" -> result.success(
+                    Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                )
+                "enterPip" -> {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        try {
+                            val width = (call.argument<Number>("width") ?: 16).toInt().coerceAtLeast(1)
+                            val height = (call.argument<Number>("height") ?: 9).toInt().coerceAtLeast(1)
+                            val params = PictureInPictureParams.Builder()
+                                .setAspectRatio(Rational(width, height))
+                                .build()
+                            result.success(enterPictureInPictureMode(params))
+                        } catch (_: Throwable) {
+                            result.success(false)
+                        }
+                    } else {
+                        result.success(false)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -245,6 +329,9 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        PrahaNowPlayingService.listener = null
+        PrahaNowPlayingService.hide(this)
+        nowPlayingChannel = null
         super.onDestroy()
     }
 }

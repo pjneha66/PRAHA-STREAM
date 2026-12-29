@@ -11,9 +11,11 @@ import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
 import '../services/intro_service.dart';
+import '../services/now_playing.dart';
 import '../services/player_extras.dart';
 import '../services/scrobble_service.dart';
 import '../services/subtitle_tools.dart';
+import '../services/ui_bridge.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -100,6 +102,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _introDismissed = false;
   bool _scrobbled = false;
 
+  // Lock-screen controls and picture-in-picture.
+  StreamSubscription<NowPlayingControl>? _nowPlayingSub;
+  bool _pipAvailable = false;
+  bool _nowPlayingShown = false;
+  bool _lastNowPlayingPlaying = false;
+  int _lastNowPlayingSecond = -1;
+
   PlaybackSource? get _source => widget.queue.isEmpty ? null : widget.queue[_index.clamp(0, widget.queue.length - 1)];
 
   @override
@@ -113,9 +122,82 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.initState();
     _index = widget.queue.isEmpty ? 0 : widget.initialIndex.clamp(0, widget.queue.length - 1);
     _lockLandscape();
+    NowPlayingService.instance.ensureInitialized();
+    _nowPlayingSub = NowPlayingService.instance.controls.listen(_onNowPlayingControl);
+    UiBridge.pipAvailable().then((value) {
+      if (mounted && value) setState(() => _pipAvailable = true);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _init();
     });
+  }
+
+  void _onNowPlayingControl(NowPlayingControl control) {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    switch (control.action) {
+      case 'play':
+        controller.play();
+        _pulseControls();
+        break;
+      case 'pause':
+        controller.pause();
+        _pulseControls();
+        break;
+      case 'seekTo':
+        final target = Duration(milliseconds: (control.value ?? 0).round());
+        controller.seekTo(target < Duration.zero ? Duration.zero : target);
+        _pulseControls();
+        break;
+      case 'seekBy':
+        final delta = Duration(milliseconds: (control.value ?? 0).round());
+        final target = controller.value.position + delta;
+        final clamped = target < Duration.zero
+            ? Duration.zero
+            : (target > controller.value.duration ? controller.value.duration : target);
+        controller.seekTo(clamped);
+        _pulseControls();
+        break;
+    }
+  }
+
+  void _publishNowPlaying() {
+    final controller = _controller;
+    final source = _source;
+    if (controller == null || !controller.value.isInitialized || source == null) return;
+    final value = controller.value;
+    final title = source.mediaTitle ?? source.media?.title ?? source.sourceName ?? 'PRAHA STREAM';
+    final subtitle = [source.subtitle, source.sourceName].whereType<String>().where((part) => part.isNotEmpty).toSet().join(' · ');
+    final artwork = source.media?.posterUrl;
+    final args = (
+      title: title,
+      subtitle: subtitle.isEmpty ? null : subtitle,
+      artworkUrl: artwork == null || artwork.isEmpty ? null : artwork,
+      isPlaying: value.isPlaying,
+      positionMs: value.position.inMilliseconds,
+      durationMs: value.duration.inMilliseconds,
+    );
+    if (!_nowPlayingShown) {
+      _nowPlayingShown = true;
+      NowPlayingService.instance.show(
+        title: args.title,
+        subtitle: args.subtitle,
+        artworkUrl: args.artworkUrl,
+        isPlaying: args.isPlaying,
+        positionMs: args.positionMs,
+        durationMs: args.durationMs,
+      );
+    } else {
+      NowPlayingService.instance.update(
+        title: args.title,
+        subtitle: args.subtitle,
+        artworkUrl: args.artworkUrl,
+        isPlaying: args.isPlaying,
+        positionMs: args.positionMs,
+        durationMs: args.durationMs,
+      );
+    }
+    _lastNowPlayingPlaying = value.isPlaying;
   }
 
   Future<void> _lockLandscape() async {
@@ -330,6 +412,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await controller.play();
       if (!mounted || _controller != controller) return;
       setState(() => _initializing = false);
+      _nowPlayingShown = false;
+      _publishNowPlaying();
       _scheduleHide();
       _loadIntro(source);
     } catch (error) {
@@ -351,6 +435,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (second != _lastTickSecond && mounted) {
       _lastTickSecond = second;
       setState(() {});
+    }
+    if (value.isPlaying != _lastNowPlayingPlaying || second != _lastNowPlayingSecond) {
+      _lastNowPlayingSecond = second;
+      _publishNowPlaying();
     }
     if (value.isPlaying && second != _lastSavedSecond && second % 4 == 0) {
       _lastSavedSecond = second;
@@ -808,6 +896,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _persistProgressIfPossible();
+    _nowPlayingSub?.cancel();
+    NowPlayingService.instance.hide();
     _hideTimer?.cancel();
     _noticeTimer?.cancel();
     _flashTimer?.cancel();
@@ -1069,6 +1159,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     iconSize: 20,
                     tooltip: 'Next source',
                     onTap: _switchSource,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (_pipAvailable && Platform.isAndroid) ...[
+                  GlassIconButton(
+                    icon: Icons.picture_in_picture_alt_rounded,
+                    size: 40,
+                    iconSize: 19,
+                    tooltip: 'Picture in picture',
+                    onTap: () {
+                      final ratio = _controller?.value.aspectRatio ?? 16 / 9;
+                      final safe = ratio.isFinite && ratio > 0 ? ratio : 16 / 9;
+                      UiBridge.enterPip(
+                        width: safe >= 1 ? 16 : 9,
+                        height: safe >= 1 ? 9 : 16,
+                      );
+                    },
                   ),
                   const SizedBox(width: 8),
                 ],

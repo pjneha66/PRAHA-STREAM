@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -42,6 +44,9 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
   DubCue? _activeCue;
   bool _dubOn = false;
   Timer? _tick;
+  final AudioPlayer _voicePlayer = AudioPlayer();
+  String _voiceMode = 'device';
+  int _speakToken = 0;
 
   @override
   void initState() {
@@ -60,6 +65,7 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
   void dispose() {
     _tick?.cancel();
     DubTts.stop();
+    _voicePlayer.dispose();
     _disposeVideo();
     _service.dispose();
     _video.dispose();
@@ -110,7 +116,13 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
   }
 
   void _restore() {
+    _speakToken++;
     DubTts.stop();
+    try {
+      _voicePlayer.stop();
+    } catch (_) {
+      // The voice player may be gone.
+    }
     _activeCue = null;
     if (mounted) setState(() => _line = '');
     final controller = _controller;
@@ -155,7 +167,24 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
     } catch (_) {
       // Volume is best-effort.
     }
-    DubTts.speak(cue.text, _language, DubbingService.speechRate(cue, value.playbackSpeed));
+    if (_voiceMode == 'google') {
+      _speakGoogle(cue, DubbingService.speechRate(cue, value.playbackSpeed));
+    } else {
+      DubTts.speak(cue.text, _language, DubbingService.speechRate(cue, value.playbackSpeed));
+    }
+  }
+
+  Future<void> _speakGoogle(DubCue cue, double rate) async {
+    final token = ++_speakToken;
+    final bytes = await DubTts.googleVoice(cue.text, _language);
+    if (!mounted || token != _speakToken || !_dubOn) return;
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      await _voicePlayer.stop();
+      await _voicePlayer.play(BytesSource(Uint8List.fromList(bytes), mimeType: 'audio/mpeg'), volume: 1.0);
+    } catch (_) {
+      // A failed clip stays silent; the cue text is still shown.
+    }
   }
 
   Future<void> _loadSubtitlesFromText(String raw) async {
@@ -443,6 +472,31 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
                             ),
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AuroraChip(
+                        label: 'Device voice',
+                        selected: _voiceMode == 'device',
+                        onTap: () {
+                          if (_voiceMode == 'device') return;
+                          _stopDub();
+                          setState(() => _voiceMode = 'device');
+                        },
+                      ),
+                      AuroraChip(
+                        label: 'Google voice',
+                        selected: _voiceMode == 'google',
+                        onTap: () {
+                          if (_voiceMode == 'google') return;
+                          _stopDub();
+                          setState(() => _voiceMode = 'google');
+                        },
                       ),
                     ],
                   ),

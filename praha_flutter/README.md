@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.8.0, preview)
+# PRAHA STREAM — Flutter (v3.9.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,6 +8,15 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed, and it stays the default download
 > and update target while this preview stabilises.
+>
+> Ported in 3.9.0: **lock-screen controls, picture-in-picture and Google
+> voice**. The player now drives an Android media session through a foreground
+> service: the notification and headset buttons show the title, artwork,
+> progress and transport controls, and play/pause/seek presses come back to the
+> player. PiP is available from the player's top bar (16:9 or portrait aspect
+> follows the video). Dub Studio gains a **Google voice** engine beside the
+> device TTS (Google Translate's voice, synthesized natively and played over
+> the video) and the native channel also exposes it to any screen.
 >
 > Ported in 3.8.0: **everything else on the port list.** The React app's scraper
 > engines are bundled verbatim into `assets/js/engines.js` and run in the QuickJS
@@ -149,8 +158,8 @@ The port list is complete: film/PlayTorrio scrapers and debrid, embeds, Flow,
 Jellyfin, every comic/manga/novel/book/EPUB/Archive source, subtitles and
 player extras, sync/backup/updates, CloudStream/Hikari/Nuvio, Dub Studio,
 profiles/PIN, Downloads, TorrServer, Media3 and mpv. Native-only gaps left for a
-future pass: TDLib Telegram accounts, the DNS VPN/protected-embed activities and
-the Media3 plugin's audio processors.
+future pass: TDLib Telegram accounts, the Vega/JS plugin runtime browser, the
+DNS VPN/protected-embed activities and the Media3 plugin's audio processors.
 
 ## Build
 
