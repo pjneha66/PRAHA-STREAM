@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:praha_stream/models/addon.dart';
 import 'package:praha_stream/models/media_item.dart';
 import 'package:praha_stream/services/app_state.dart';
+import 'package:praha_stream/services/builtin_tmdb.dart';
 import 'package:praha_stream/theme/praha_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -122,5 +125,22 @@ void main() {
 
   test('kAppVersion and the package version agree in the manifest format', () {
     expect(kAppVersion, matches(RegExp(r'^\d+\.\d+\.\d+$')));
+  });
+
+  test('the built-in TMDB key is active until the user saves their own', () async {
+    expect(kBuiltInTmdbKey, isNotEmpty);
+    final state = await fresh();
+    expect(state.hasTmdb, isTrue);
+    expect(state.usingBuiltInTmdb, isTrue);
+    expect(state.tmdbKey, kBuiltInTmdbKey);
+    expect(state.tmdb, isNotNull);
+    expect(state.tmdb!.apiKey, kBuiltInTmdbKey);
+
+    final withOwnKey = await fresh({
+      'praha3.settings': jsonEncode({'tmdb_key': 'personal-key-123'}),
+    });
+    expect(withOwnKey.tmdbKey, 'personal-key-123');
+    expect(withOwnKey.usingBuiltInTmdb, isFalse);
+    expect(withOwnKey.tmdb!.apiKey, 'personal-key-123');
   });
 }

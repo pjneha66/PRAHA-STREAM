@@ -14,17 +14,22 @@ Future<AppState> _state({String accent = 'aurora'}) async {
 }
 
 void main() {
-  testWidgets('shell renders the tabs and the TMDB onboarding when no key is set', (tester) async {
+  testWidgets('shell renders the tabs and Home tries the built-in TMDB key at once', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     final state = await _state();
+    expect(state.usingBuiltInTmdb, isTrue);
     await tester.pumpWidget(PrahaApp(state: state));
-    await tester.pump(const Duration(milliseconds: 400));
+    // The test HTTP client answers 400 to every request, so Home moves from its
+    // skeleton to the retry card without ever showing the "Connect TMDB" setup.
+    await tester.pumpAndSettle();
 
     expect(find.text('PRAHA'), findsOneWidget);
-    expect(find.text('Connect TMDB'), findsWidgets);
+    expect(find.text('Connect TMDB'), findsNothing);
+    expect(find.text('Home couldn’t load'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
     expect(find.byIcon(Icons.home_rounded), findsOneWidget); // active tab icon
     expect(find.text('Home'), findsOneWidget);
     // The other tabs are laid out in the IndexedStack; their labels exist both
@@ -52,6 +57,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('APPEARANCE'), findsOneWidget);
     expect(find.text('METADATA'), findsOneWidget);
+    expect(find.text('Built-in key active · works out of the box'), findsOneWidget);
 
     expect(find.text('Gold'), findsOneWidget);
     await tester.tap(find.text('Gold'));

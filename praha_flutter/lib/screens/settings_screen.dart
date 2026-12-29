@@ -39,7 +39,12 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 Text('TMDB API key', style: context.texts.titleLarge),
                 const SizedBox(height: 6),
-                Text('A free v3 key or v4 read token from themoviedb.org. It stays on this device.', style: context.texts.bodySmall),
+                Text(
+                  app.usingBuiltInTmdb
+                      ? 'A built-in key is already working. Paste your own free key from themoviedb.org to use it instead — it stays on this device.'
+                      : 'A free v3 key or v4 read token from themoviedb.org. It stays on this device.',
+                  style: context.texts.bodySmall,
+                ),
                 const SizedBox(height: 14),
                 Container(
                   decoration: BoxDecoration(
@@ -64,12 +69,12 @@ class SettingsScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    if (app.hasTmdb)
+                    if (app.settings.tmdbKey.isNotEmpty)
                       Pressable(
                         onTap: () => Navigator.of(context).pop((key: '', disconnect: true)),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                          child: Text('Disconnect', style: context.texts.labelMedium?.copyWith(color: colors.danger)),
+                          child: Text('Use built-in key', style: context.texts.labelMedium?.copyWith(color: colors.accent)),
                         ),
                       ),
                     const Spacer(),
@@ -98,13 +103,16 @@ class SettingsScreen extends StatelessWidget {
     if (result == null) return;
     if (result.disconnect) {
       await app.saveTmdbKey('');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Using the built-in TMDB key')));
+      }
       return;
     }
     if (result.key.isEmpty) return;
     try {
       await app.saveTmdbKey(result.key);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('TMDB connected')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your TMDB key is active')));
       }
     } on TmdbException catch (error) {
       if (context.mounted) {
@@ -170,7 +178,9 @@ class SettingsScreen extends StatelessWidget {
                       Text('TMDB API key', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
                       const SizedBox(height: 2),
                       Text(
-                        app.hasTmdb ? 'Connected · ${_maskKey(app.settings.tmdbKey)}' : 'Not connected — tap to add your free key',
+                        app.settings.tmdbKey.isNotEmpty
+                            ? 'Your key · ${_maskKey(app.settings.tmdbKey)}'
+                            : (app.hasTmdb ? 'Built-in key active · works out of the box' : 'Not connected — tap to add your free key'),
                         style: context.texts.bodySmall?.copyWith(color: app.hasTmdb ? colors.success : colors.mutedDim, fontSize: 11.5),
                       ),
                     ],

@@ -6,7 +6,7 @@ A local-first **Android, Android TV, and Web/PWA** streaming interface for Strem
 
 Current version: **2.11.59** · Android phone release: [v2.11.59](https://github.com/pjneha66/PRAHA-STREAM/releases/tag/android-phone-v2.11.59)
 
-**Flutter rewrite (v3.0.0, Aurora UI)** — [`praha_flutter/`](praha_flutter/README.md) is the fresh Flutter codebase: new premium dark UI, TMDB Home/Discover/Details, Stremio addon sources with best-first ranking, a custom player with automatic next-source fallback, Live TV M3U playlists, Library, Extensions and Settings. Released as `flutter-v3.0.0`; it shares the `com.praha.stream` app id so a release-signed build installs over 2.x.
+**Flutter rewrite (v3.0.1, Aurora UI)** — [`praha_flutter/`](praha_flutter/README.md) is the fresh Flutter codebase: new premium dark UI, TMDB Home/Discover/Details, Stremio addon sources with best-first ranking, a custom player with automatic next-source fallback, Live TV M3U playlists, Library, Extensions and Settings. Released as `flutter-v3.0.1` with a built-in TMDB key (the same one FlockPlay and PrahaPlay use) so it works on first launch; it shares the `com.praha.stream` app id so a release-signed build installs over 2.x.
 
 **What's new in 2.11.59** — the **Shorts** tab now takes its rows from every extension you have on, not one family of them. A repository that has both short-drama plugins and shorts catalogs of its own lists both; the same catalog reaching the tab twice (its plugin's list and its own) is one row, because the key is its id within the addon — the plugin's copy is retyped `shorts`, which used to list it a second time.
 

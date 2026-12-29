@@ -40,7 +40,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final key = context.watch<AppState>().settings.tmdbKey;
+    final key = context.watch<AppState>().tmdbKey;
     if (key != _lastKey) {
       _lastKey = key;
       WidgetsBinding.instance.addPostFrameCallback((_) {

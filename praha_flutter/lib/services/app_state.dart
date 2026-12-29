@@ -6,9 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/addon.dart';
 import '../models/media_item.dart';
 import '../theme/praha_theme.dart';
+import 'builtin_tmdb.dart';
 import 'tmdb_client.dart';
 
-const String kAppVersion = '3.0.0';
+const String kAppVersion = '3.0.1';
 
 /// One unmodifiable snapshot of everything the Settings screen owns.
 @immutable
@@ -160,10 +161,18 @@ class AppState extends ChangeNotifier {
 
   List<String> get playlists => List.unmodifiable(_settings.playlists);
 
-  bool get hasTmdb => _settings.tmdbKey.isNotEmpty;
+  /// The key TMDB requests actually use: the user's own key when they set one,
+  /// otherwise the key shipped with the build (the same one FlockPlay and
+  /// PrahaPlay carry) so Home and Discover work on first launch.
+  String get tmdbKey => _settings.tmdbKey.isNotEmpty ? _settings.tmdbKey : kBuiltInTmdbKey;
+
+  bool get hasTmdb => tmdbKey.isNotEmpty;
+
+  /// True while the built-in key is answering — no personal key is set.
+  bool get usingBuiltInTmdb => _settings.tmdbKey.isEmpty && kBuiltInTmdbKey.isNotEmpty;
 
   TmdbClient? get tmdb {
-    final key = _settings.tmdbKey;
+    final key = tmdbKey;
     if (key.isEmpty) return null;
     if (_tmdbClient == null || _tmdbKeyCached != key) {
       _tmdbClient?.dispose();

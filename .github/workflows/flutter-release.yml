@@ -128,8 +128,9 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: PRAHA STREAM ${{ github.ref_name }} — Flutter rewrite
           body: |
-            PRAHA STREAM v3.0.0 — the Flutter rewrite with the new **Aurora** UI.
+            PRAHA STREAM — the Flutter rewrite with the new **Aurora** UI.
 
+            - TMDB works out of the box: the built-in key (the same one FlockPlay and PrahaPlay carry) is active on first launch; your own key is optional in Settings
             - Aurora UI: animated glow, glass surfaces, Manrope, hero transitions, five accent palettes
             - Home spotlight + TMDB rows, "Because you watched", **Aurora Pick** mood picker
             - Discover search with type/genre filters and history

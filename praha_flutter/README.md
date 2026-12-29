@@ -1,16 +1,17 @@
-# PRAHA STREAM — Flutter (v3.0.0)
+# PRAHA STREAM — Flutter (v3.0.1)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
 build signed with the release key installs straight over the old Capacitor app.
 
-## What is in 3.0.0
+## What is in 3.0.1
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a
   floating glass navigation bar that becomes a side rail on tablets/TVs.
 - **Five accent palettes** — Aurora, Gold, Jade, Rose, Arctic — switchable live
   in Settings, plus a Reduce motion switch.
+- **TMDB built in** — the build ships the same TMDB key FlockPlay and PrahaPlay (the Streamlah 1.5.1 port) carry, so Home, Discover and Details work on first launch without pasting anything. Override with `--dart-define=TMDB_API_KEY=...` or your own key in Settings (it takes precedence).
 - **Home** — TMDB spotlight carousel (auto-advancing, with Ken Burns zoom),
   Trending / Popular / Top rated rows, and a "Because you watched" row built
   from local progress.
@@ -37,7 +38,7 @@ build signed with the release key installs straight over the old Capacitor app.
 - **Settings** — TMDB key (v3 key or v4 read token, validated before saving),
   accent palette, reduce motion, extensions, playlists, about.
 
-## What is not in 3.0.0 (still on the roadmap from FlockPlay / PrahaPlay)
+## What is not in 3.0.1 (still on the roadmap from FlockPlay / PrahaPlay)
 
 Torrent/debrid engine, Manga/Novels/Books/Comics readers, YouTube/Tube tab,
 music player, profiles, trackers (Trakt/Simkl/AniList), subtitle styling and
