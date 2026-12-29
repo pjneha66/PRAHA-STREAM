@@ -2,15 +2,28 @@ package com.praha.stream
 
 import android.content.Intent
 import android.speech.tts.TextToSpeech
-import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
-class MainActivity : FlutterActivity() {
+class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: Triple<String, String, Double>? = null
+
+    private val nativeExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
+        4, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>(64)
+    )
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        com.lagradost.cloudstream3.CommonActivity.activity = this
+    }
 
     private fun ensureTts() {
         if (tts != null) return
@@ -36,6 +49,87 @@ class MainActivity : FlutterActivity() {
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "praha-dub")
     }
 
+    private fun asJsonArray(value: Any?): JSONArray? {
+        if (value == null) return null
+        if (value is JSONArray) return value
+        val list = value as? List<*> ?: return null
+        return JSONArray(list)
+    }
+
+    private fun asJsonObject(value: Any?): JSONObject = when (value) {
+        is JSONObject -> value
+        is Map<*, *> -> JSONObject(value)
+        is String -> JSONObject(value)
+        else -> JSONObject()
+    }
+
+    /**
+     * The native side of the Dart bridge: CloudStream extensions, Hikari
+     * packages and the bundled TorrServer process. Every call blocks on native
+     * or extension work, so it runs on a worker pool and answers on the UI
+     * thread.
+     */
+    private fun dispatchNative(method: String, args: List<Any?>): Any? {
+        fun str(i: Int) = args.getOrNull(i)?.toString() ?: ""
+        fun bool(i: Int, def: Boolean) = args.getOrNull(i) as? Boolean ?: def
+        return when (method) {
+            "csRepositories" -> com.praha.stream.cloudstream.CsBridge.repositories().toString()
+            "csAddRepository" -> com.praha.stream.cloudstream.CsBridge.addRepository(str(0)).toString()
+            "csRemoveRepository" -> {
+                com.praha.stream.cloudstream.CsBridge.removeRepository(str(0))
+                null
+            }
+            "csRepoPlugins" -> com.praha.stream.cloudstream.CsBridge.repoPlugins(str(0)).toString()
+            "csPlugins" -> com.praha.stream.cloudstream.CsBridge.plugins().toString()
+            "csInstallPlugin" -> com.praha.stream.cloudstream.CsBridge.installPlugin(str(0), str(1))
+            "csUninstallPlugin" -> {
+                com.praha.stream.cloudstream.CsBridge.uninstallPlugin(str(0))
+                null
+            }
+            "csUpdatePlugins" -> com.praha.stream.cloudstream.CsBridge.updateAll().toString()
+            "csInstallMissing" -> com.praha.stream.cloudstream.CsBridge
+                .installMissing(bool(0, false), asJsonArray(args.getOrNull(1))).toString()
+            "csSideload" -> com.praha.stream.cloudstream.CsBridge.sideload(str(0))
+            "csProviders" -> com.praha.stream.cloudstream.CsBridge.providers().toString()
+            "csHome" -> com.praha.stream.cloudstream.CsBridge.home(asJsonArray(args.getOrNull(0))).toString()
+            "csCatalogs" -> com.praha.stream.cloudstream.CsBridge.catalogs(asJsonArray(args.getOrNull(0))).toString()
+            "csSetCatalogEnabled" -> {
+                com.praha.stream.cloudstream.CsBridge.setCatalogEnabled(str(0), str(1), bool(2, true))
+                null
+            }
+            "csSearch" -> com.praha.stream.cloudstream.CsBridge
+                .search(str(0), asJsonArray(args.getOrNull(1))).toString()
+            "csLoad" -> com.praha.stream.cloudstream.CsBridge.load(str(0), str(1)).toString()
+            "csLinks" -> com.praha.stream.cloudstream.CsBridge.links(str(0), str(1)).toString()
+            "csPrefetch" -> {
+                com.praha.stream.cloudstream.CsBridge.prefetch(str(0), str(1))
+                null
+            }
+            "csSettings" -> com.praha.stream.cloudstream.CsBridge.settings().toString()
+            "csSetSettings" -> {
+                com.praha.stream.cloudstream.CsBridge.setSettings(asJsonObject(args.getOrNull(0)))
+                null
+            }
+            "csOpenPluginFile" -> com.praha.stream.cloudstream.CsBridge.pluginFile(str(0))
+            "csJsDelivr" -> com.praha.stream.cloudstream.CsBridge.jsDelivr()
+            "csSetJsDelivr" -> {
+                com.praha.stream.cloudstream.CsBridge.setJsDelivr(bool(0, false))
+                null
+            }
+            "hikiRepo", "hikiInstall", "hikiInstalled", "hikiSetEnabled", "hikiProviders",
+            "hikiCatalogs", "hikiBrowse", "hikiDetails", "hikiStreams" ->
+                com.praha.stream.hiki.HikiBridge.dispatch(this, method, JSONArray(args))
+            "torrStart" -> com.praha.stream.torr.TorrServerHost
+                .start(this, (args.getOrNull(0) as? Number)?.toInt()).toString()
+            "torrStop" -> {
+                com.praha.stream.torr.TorrServerHost.stop()
+                null
+            }
+            "torrStatus" -> com.praha.stream.torr.TorrServerHost.status().toString()
+            else -> throw IllegalArgumentException("Unknown native method: $method")
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/dub").setMethodCallHandler { call, result ->
@@ -58,6 +152,33 @@ class MainActivity : FlutterActivity() {
                     tts?.stop()
                     pendingSpeak = null
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/native").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "invoke" -> {
+                    val method = call.argument<String>("method")
+                    val args = call.argument<List<Any?>>("args") ?: emptyList()
+                    if (method == null) {
+                        result.error("bad_call", "Missing method name", null)
+                        return@setMethodCallHandler
+                    }
+                    nativeExecutor.execute {
+                        try {
+                            val value = dispatchNative(method, args)
+                            val encoded: Any? = when (value) {
+                                is JSONArray -> value.toString()
+                                is JSONObject -> value.toString()
+                                else -> value
+                            }
+                            runOnUiThread { result.success(encoded) }
+                        } catch (t: Throwable) {
+                            val message = t.cause?.message ?: t.message ?: "Native call failed"
+                            runOnUiThread { result.error("native_error", message, null) }
+                        }
+                    }
                 }
                 else -> result.notImplemented()
             }

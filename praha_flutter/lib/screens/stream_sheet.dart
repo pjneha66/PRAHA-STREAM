@@ -8,6 +8,7 @@ import '../services/addon_client.dart';
 import '../services/app_state.dart';
 import '../services/download_manager.dart';
 import '../services/nuvio_service.dart';
+import '../services/torr_server_service.dart';
 import '../services/stream_rank.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -142,14 +143,18 @@ class _StreamSheetState extends State<StreamSheet> {
     navigator.push(prahaRoute(const ExtensionsScreen()));
   }
 
-  void _play(int streamIndex) {
-    final playable = <PlaybackSource>[];
-    var initialIndex = 0;
-    for (var i = 0; i < _streams.length; i++) {
-      final stream = _streams[i];
-      if (!stream.playable) continue;
-      if (i == streamIndex) initialIndex = playable.length;
-      playable.add(PlaybackSource(
+  bool _isHttpPlayable(StreamSource stream) {
+    final url = stream.url;
+    return url != null && RegExp(r'^https?://').hasMatch(url);
+  }
+
+  bool _isTorrent(StreamSource stream) {
+    if (_isHttpPlayable(stream)) return false;
+    final url = stream.url ?? '';
+    return url.startsWith('magnet:') || stream.infoHash != null;
+  }
+
+  PlaybackSource _sourceOf(StreamSource stream) => PlaybackSource(
         url: stream.url!,
         mediaTitle: widget.media.title,
         subtitle: [?_episodeLabel, stream.addonName].join(' · '),
@@ -157,15 +162,67 @@ class _StreamSheetState extends State<StreamSheet> {
         media: widget.media,
         episodeLabel: _episodeLabel,
         headers: stream.headers,
-      ));
+      );
+
+  Future<void> _play(int streamIndex) async {
+    final selected = _streams[streamIndex];
+    final playable = <PlaybackSource>[];
+    var initialIndex = 0;
+    for (var i = 0; i < _streams.length; i++) {
+      final stream = _streams[i];
+      if (!_isHttpPlayable(stream)) continue;
+      if (i == streamIndex) initialIndex = playable.length;
+      playable.add(_sourceOf(stream));
     }
-    if (playable.isEmpty) {
+    final isTorrent = _isTorrent(selected);
+    if (playable.isEmpty && !isTorrent) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('That is a torrent-only source. Add a debrid addon to play it directly.')),
+        const SnackBar(content: Text('That source has no playable address.')),
       );
       return;
     }
     final navigator = Navigator.of(context);
+    if (isTorrent) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(const SnackBar(content: Text('Starting TorrServer and fetching the torrent…')));
+      try {
+        final title = [
+          widget.media.title,
+          if (widget.season != null && widget.episode != null)
+            'S${widget.season!.toString().padLeft(2, '0')}E${widget.episode!.toString().padLeft(2, '0')}',
+        ].join(' ');
+        final link = (selected.url?.startsWith('magnet:') ?? false)
+            ? selected.url!
+            : (selected.infoHash ?? selected.url ?? '');
+        final resolved = await TorrServerService.resolveStream(
+          link,
+          title: title,
+          season: widget.season,
+          episode: widget.episode,
+        );
+        if (!mounted) return;
+        navigator.pop();
+        navigator.push(prahaRoute(PlayerScreen(
+          queue: [
+            PlaybackSource(
+              url: resolved.streamUrl,
+              mediaTitle: widget.media.title,
+              subtitle: [?_episodeLabel, 'TorrServer'].join(' · '),
+              sourceName: 'TorrServer',
+              media: widget.media,
+              episodeLabel: _episodeLabel,
+            ),
+            ...playable,
+          ],
+        )));
+      } catch (error) {
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(SnackBar(
+          content: Text(error is TorrServerException ? error.message : 'TorrServer could not start that torrent.'),
+        ));
+      }
+      return;
+    }
     navigator.pop();
     navigator.push(prahaRoute(PlayerScreen(queue: playable, initialIndex: initialIndex)));
   }

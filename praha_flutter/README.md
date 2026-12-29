@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.5.0, preview)
+# PRAHA STREAM — Flutter (v3.6.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,8 +8,20 @@ build signed with the release key installs straight over the old Capacitor app.
 > app with every release, but is not at parity yet. The complete PRAHA STREAM is
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed.
-> Not yet ported to Flutter: CloudStream/Hikari extensions and the native
-> mpv/Media3/TorrServer stack.
+> Not yet ported to Flutter: the native mpv engine (playback runs through
+> Media3/ExoPlayer via video_player, and TorrServer ships for torrent sources).
+>
+> Ported in 3.6.0: **CloudStream extensions** (the native host is back: the
+> CloudStream API library AAR is bundled, .cs3 extensions are installed from
+> repositories, providers are searched, titles loaded and links turned into
+> playable sources); **Hikari extensions** (.hiki packages installed from a
+> repository, enabled/disabled, providers and catalogs browsed, episodes and
+> movies streamed); and the **native TorrServer/Media3 playback stack** —
+> the bundled TorrServer executable is managed from Dart, torrents are added,
+> their file list is waited for and the right video file is picked by name and
+> size (never the addon's fileIdx), giving a playable loopback URL for magnet
+> and info-hash sources in the source sheet; Media3/ExoPlayer remains the
+> player engine (via video_player).
 >
 > Ported in 3.5.0: **Novels** (LNReader-compatible repositories: add a
 > plugins.json, browse popular/latest, search with relevance ranking, paged
@@ -64,7 +76,7 @@ build signed with the release key installs straight over the old Capacitor app.
 > in release order); and **Telegram** (public t.me channel video previews with
 > saved channels, Load older and in-app playback).
 
-## What is in 3.5.0
+## What is in 3.6.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a

@@ -8,10 +8,12 @@ import 'audiobooks_screen.dart';
 import 'books_screen.dart';
 import 'comics_screen.dart';
 import 'downloads_screen.dart';
+import 'cloudstream_screen.dart';
 import 'collections_screen.dart';
 import 'dub_studio_screen.dart';
 import 'calendar_screen.dart';
 import 'extensions_screen.dart';
+import 'hikari_screen.dart';
 import 'manga_screen.dart';
 import 'music_screen.dart';
 import 'novels_screen.dart';
@@ -61,6 +63,8 @@ class MoreScreen extends StatelessWidget {
       _MoreEntry('Nuvio', 'Scraper repositories for extra sources', Icons.travel_explore_rounded, (_) => const NuvioScreen()),
       _MoreEntry('Profiles', 'Switching, avatars and PIN locks', Icons.people_alt_rounded, (_) => const ProfilesScreen()),
       _MoreEntry('Extensions', 'Stremio addons: install & manage', Icons.extension_rounded, (_) => const ExtensionsScreen()),
+      _MoreEntry('CloudStream', 'Native .cs3 extensions & providers', Icons.widgets_rounded, (_) => const CloudStreamScreen()),
+      _MoreEntry('Hikari', '.hiki packages & their providers', Icons.apps_rounded, (_) => const HikariScreen()),
       _MoreEntry(
         'Settings',
         'TMDB key, palettes, sources & about',
@@ -113,7 +117,7 @@ class MoreScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'CloudStream & Hikari extensions · the native mpv/Media3/TorrServer stack',
+                  'The native mpv engine (Media3/ExoPlayer and TorrServer now ship in this build)',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],

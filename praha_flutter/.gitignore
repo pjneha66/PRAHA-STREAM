@@ -50,3 +50,6 @@ app.*.map.json
 
 # Release APK staging (built by CI, uploaded as GitHub Release assets)
 /dist-apk/
+
+# Gradle output outside the app module (torrJni copies live here at build time)
+android/build/

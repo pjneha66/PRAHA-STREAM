@@ -32,11 +32,25 @@ android {
 
     defaultConfig {
         applicationId = "com.praha.stream"
-        minSdk = flutter.minSdkVersion
+        minSdk = 25
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
+
+    // TorrServer's binary is exec'd from the app's native-library directory, so
+    // its jniLibs entry has to be a real file on disk after install rather than
+    // a mapping inside the APK. Without useLegacyPackaging the exec fails EACCES.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts.add("lib/*/libc++_shared.so")
+        }
+    }
+
+    // Only libtorrserver.so is taken from the full app's jniLibs (the Telegram
+    // and crypto libs stay behind); the task copies it for the ABIs we ship.
+    sourceSets["main"].jniLibs.srcDir(rootProject.file("build/app/torrJni"))
 
     signingConfigs {
         if (hasReleaseSigning) {
@@ -64,10 +78,54 @@ android {
     }
 }
 
+val torrAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val syncTorrBinary = tasks.register<Copy>("syncTorrBinary") {
+    val sourceRoot = rootProject.file("../../android/app/src/main/jniLibs")
+    torrAbis.forEach { abi ->
+        from("$sourceRoot/$abi/libtorrserver.so") {
+            into(abi)
+        }
+    }
+    into(rootProject.file("build/app/torrJni"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncTorrBinary)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        freeCompilerArgs.addAll(
+            "-opt-in=com.lagradost.cloudstream3.InternalAPI",
+            "-opt-in=com.lagradost.cloudstream3.Prerelease",
+        )
     }
+}
+
+dependencies {
+    // ── CloudStream extensions ──
+    // The API real .cs3 files link against, built from upstream's library
+    // sources into an AAR, plus the runtime libraries that API uses.
+    implementation(files("libs/cloudstream-lib.aar"))
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.annotation:annotation:1.10.0")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")
+    implementation("org.jsoup:jsoup:1.22.1")
+    implementation("org.jetbrains.kotlinx:atomicfu:0.33.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-io-core:0.9.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("com.fleeksoft.ksoup:ksoup:0.2.6")
+    implementation("io.ktor:ktor-http:3.5.0")
+    implementation("org.mozilla:rhino:1.8.1")
+    implementation("dev.whyoleg.cryptography:cryptography-core:0.6.0")
+    implementation("dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.3.2")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.0")
 }
 
 flutter {

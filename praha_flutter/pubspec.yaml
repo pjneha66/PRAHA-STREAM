@@ -2,7 +2,7 @@ name: praha_stream
 description: "PRAHA STREAM — a premium, local-first streaming UI in Flutter."
 publish_to: 'none'
 
-version: 3.5.0+88
+version: 3.6.0+89
 
 environment:
   sdk: ^3.14.3
