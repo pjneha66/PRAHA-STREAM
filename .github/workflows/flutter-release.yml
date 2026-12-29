@@ -128,6 +128,8 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: PRAHA STREAM ${{ github.ref_name }} — Flutter rewrite
           body: |
+            > **Preview build — not the full app.** The complete PRAHA STREAM (Manga, Novels, Books, Comics, Anime, Music, Radio, Shorts, MeeTube, Downloads, profiles, CloudStream/Nuvio/Hikari extensions…) is the v2.11.59 Android phone release.
+
             PRAHA STREAM — the Flutter rewrite with the new **Aurora** UI.
 
             - TMDB works out of the box: the built-in key (the same one FlockPlay and PrahaPlay carry) is active on first launch; your own key is optional in Settings
@@ -141,5 +143,5 @@ jobs:
             Same app id as PRAHA STREAM 2.x: signed with the release key it installs as an update.
           files: praha_flutter/dist-apk/*.apk
           draft: false
-          prerelease: false
+          prerelease: true
           generate_release_notes: true

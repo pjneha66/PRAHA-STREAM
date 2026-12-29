@@ -1,8 +1,17 @@
-# PRAHA STREAM — Flutter (v3.0.1)
+# PRAHA STREAM — Flutter (v3.0.1, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
 build signed with the release key installs straight over the old Capacitor app.
+
+> **Status: preview (GitHub pre-release).** This codebase covers a subset of the
+> full app. The complete PRAHA STREAM is **v2.11.59** at the repository root
+> (`App.tsx`, `components/`, `services/`, `android/`) — nothing there was removed.
+> Not yet ported to Flutter: Manga (308 sites), Novels/LNReader, Books (Anna's
+> Archive, WeLib, Z-Library, Open Library, archive.org), Comics, Anime, Music,
+> Radio, Shorts, MeeTube/Flow, Downloads, Dub Studio, Telegram, Calendar,
+> Collections, profiles/PIN, CloudStream/Nuvio/Hikari extensions, smart Live TV
+> groups and the native mpv/Media3/TorrServer stack.
 
 ## What is in 3.0.1
 
