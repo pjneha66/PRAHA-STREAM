@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
 import '../services/debrid_service.dart';
+import '../services/playback_tuning.dart';
 import '../services/tmdb_client.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -12,6 +13,7 @@ import '../widgets/pressable.dart';
 import 'extensions_screen.dart';
 import 'jellyfin_screen.dart';
 import 'network_tools_screen.dart';
+import 'plugin_browser_screen.dart';
 import 'profiles_screen.dart';
 import 'source_settings_screen.dart';
 import 'sync_backup_screen.dart';
@@ -413,6 +415,9 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
+            const SectionHeader(title: 'Playback tuning', caps: true),
+            const _PlaybackTuningCard(),
+            const SizedBox(height: 24),
             const SectionHeader(title: 'Sources', caps: true),
             GlassCard(
               padding: EdgeInsets.zero,
@@ -437,6 +442,13 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () =>
                         Navigator.of(context)
                             .push(prahaRoute(const ExtensionsScreen())),
+                  ),
+                  Divider(color: colors.line, height: 1, indent: 62),
+                  _LinkRow(
+                    icon: Icons.extension_rounded,
+                    title: 'Plugin repositories',
+                    subtitle: 'JS plugins, scraper lists & Vega providers',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const PluginBrowserScreen())),
                   ),
                   Divider(color: colors.line, height: 1, indent: 62),
                   _LinkRow(
@@ -648,6 +660,112 @@ class _PaletteSwatch extends StatelessWidget {
               fontSize: 10,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Night-mode compression, the peak limiter and the demuxer buffer size
+/// (port of the Media3 plugin's tuning decisions; applied to the mpv engine).
+class _PlaybackTuningCard extends StatefulWidget {
+  const _PlaybackTuningCard();
+
+  @override
+  State<_PlaybackTuningCard> createState() => _PlaybackTuningCardState();
+}
+
+class _PlaybackTuningCardState extends State<_PlaybackTuningCard> {
+  bool _night = false;
+  bool _limiter = false;
+  int _buffer = 128;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    PlaybackTuning.load().then((value) {
+      if (!mounted) return;
+      setState(() {
+        _night = value.nightMode;
+        _limiter = value.peakLimiter;
+        _buffer = value.bufferMb;
+        _loaded = true;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    if (!_loaded) {
+      return const GlassCard(padding: EdgeInsets.all(16), radius: 22, child: SizedBox(height: 64, child: Center(child: CircularProgressIndicator(strokeWidth: 2))));
+    }
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      radius: 22,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Night mode', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                    Text('Compress loud dialogue for quiet listening (mpv engine).', style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _night,
+                onChanged: (value) {
+                  setState(() => _night = value);
+                  PlaybackTuning.save(nightMode: value);
+                },
+              ),
+            ],
+          ),
+          Divider(color: colors.line, height: 22),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Peak limiter', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                    Text('Prevent clipping at high volume (mpv engine).', style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _limiter,
+                onChanged: (value) {
+                  setState(() => _limiter = value);
+                  PlaybackTuning.save(peakLimiter: value);
+                },
+              ),
+            ],
+          ),
+          Divider(color: colors.line, height: 22),
+          Text('Buffer size', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final size in const [64, 128, 256])
+                AuroraChip(
+                  label: '$size MB',
+                  selected: _buffer == size,
+                  onTap: () {
+                    setState(() => _buffer = size);
+                    PlaybackTuning.save(bufferMb: size);
+                  },
+                ),
+            ],
           ),
         ],
       ),

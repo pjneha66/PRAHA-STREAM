@@ -476,6 +476,10 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                     engine.release()
                     result.success(null)
                 }
+                "setProperty" -> {
+                    engine.command("set", call.argument<String>("name") ?: "", call.argument<Any>("value")?.toString() ?: "")
+                    result.success(null)
+                }
                 "state" -> result.success(engine.state().toString())
                 else -> result.notImplemented()
             }

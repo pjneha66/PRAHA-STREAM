@@ -14,7 +14,7 @@ import 'radio_service.dart';
 import 'tmdb_client.dart';
 import 'xtream_service.dart';
 
-const String kAppVersion = '4.0.0';
+const String kAppVersion = '4.1.0';
 
 /// One profile on this device: its own name, avatar and PIN, and its own slice
 /// of the app's data (watchlist, progress, sources, settings).

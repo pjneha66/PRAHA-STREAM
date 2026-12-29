@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
 import '../services/mpv_service.dart';
+import '../services/playback_tuning.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -94,6 +95,7 @@ class _MpvPlayerScreenState extends State<MpvPlayerScreen> {
       return;
     }
     await MpvService.initialize();
+    await PlaybackTuning.applyToMpv();
     _poll?.cancel();
     _poll = Timer.periodic(const Duration(milliseconds: 300), (_) => _tick());
     await _loadCurrent();

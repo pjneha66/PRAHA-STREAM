@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v4.0.0, preview)
+# PRAHA STREAM — Flutter (v4.1.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,6 +8,16 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed, and it stays the default download
 > and update target while this preview stabilises.
+>
+> Ported in 4.1.0: **the plugin repository runtime and browser** — repo.json
+> plugin lists, scraper lists and Vega manifests are parsed by the full app's
+> own `jsPlugins`/`scraperAdapter`/`vegaRuntime` modules compiled into the engine
+> bundle, installed and refreshed from a settings screen, and their enabled
+> plugins are asked for streams in the source sheet (each run composes the
+> plugin script or Vega modules and executes it in the QuickJS sandbox with only
+> the guarded `http()` door). **Playback tuning** — night-mode compression, the
+> peak limiter and the demuxer buffer size — is in Settings and applied to the
+> mpv engine's audio filter chain and cache properties.
 >
 > Ported in 4.0.0: the remaining native stack. **Piper voice packs** for Dub
 > Studio (sherpa-onnx AAR, downloadable English/Hindi voices with checksum
@@ -169,10 +179,9 @@ build signed with the release key installs straight over the old Capacitor app.
 The port list is complete: film/PlayTorrio scrapers and debrid, embeds, Flow,
 Jellyfin, every comic/manga/novel/book/EPUB/Archive source, subtitles and
 player extras, sync/backup/updates, CloudStream/Hikari/Nuvio, Dub Studio,
-profiles/PIN, Downloads, TorrServer, Media3 and mpv. Remaining differences for a
-future pass: the Vega/JS plugin repository runtime browser and the Media3
-plugin's audio processors/buffer tuning (Flutter's player uses video_player's
-own ExoPlayer).
+profiles/PIN, Downloads, TorrServer, Media3 and mpv, plugin repositories and
+playback tuning. The Media3 plugin's audio processors are applied on the mpv
+path; the video_player/ExoPlayer path keeps its defaults.
 
 ## Build
 

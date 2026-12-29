@@ -11,6 +11,7 @@ import '../services/download_manager.dart';
 import '../services/embed_providers.dart';
 import '../services/film_engines.dart';
 import '../services/nuvio_service.dart';
+import '../services/plugin_service.dart';
 import '../services/torr_server_service.dart';
 import '../services/stream_rank.dart';
 import '../theme/praha_theme.dart';
@@ -99,6 +100,9 @@ class _StreamSheetState extends State<StreamSheet> {
     final nuvioService = NuvioService();
     final nuvioRepos = (await nuvioService.repositories()).where((repo) => repo.enabled).toList();
     final hasNuvio = nuvioRepos.any((repo) => repo.scrapers.any((scraper) => scraper.enabled));
+    final pluginService = PluginService(tmdbKey: app.tmdbKey);
+    final pluginRepos = (await pluginService.repositories()).where((repo) => repo.enabled).toList();
+    final pluginCount = pluginRepos.fold<int>(0, (total, repo) => total + repo.plugins.where((plugin) => plugin.enabled && !plugin.comic).length);
 
     final tmdbId = _tmdbId;
     final filmQuery = FilmQuery(
@@ -133,6 +137,7 @@ class _StreamSheetState extends State<StreamSheet> {
     final embeds = _embedStreams();
     final sourceCount = addons.length +
         (hasNuvio ? 1 : 0) +
+        pluginCount +
         (canScrape ? scraperIds.length : 0) +
         (canPlaytorrio ? 1 : 0) +
         embeds.length;
@@ -180,6 +185,25 @@ class _StreamSheetState extends State<StreamSheet> {
               enabledIds: scraperIds,
             ).catchError((_) => const FilmScrapeResult(streams: [], failures: []))
           : Future.value(const FilmScrapeResult(streams: [], failures: []));
+      final pluginFuture = pluginCount > 0
+          ? pluginService
+              .findStreams(
+                pluginRepos,
+                query: {
+                  'tmdbId': media.id > 0 ? media.id : null,
+                  'imdbId': _imdbId,
+                  'type': _isSeries ? 'tv' : 'movie',
+                  'isTv': _isSeries,
+                  'title': media.title,
+                  'year': int.tryParse(media.year),
+                  'season': _isSeries ? widget.season : null,
+                  'episode': _isSeries ? widget.episode : null,
+                  if (filmQuery.anime) 'isAnime': true,
+                },
+                isTv: _isSeries,
+              )
+              .catchError((_) => <StreamSource>[])
+          : Future.value(<StreamSource>[]);
       final playtorrioFuture = canPlaytorrio
           ? FilmEngines.playtorrio(
               title: media.title,
@@ -195,12 +219,14 @@ class _StreamSheetState extends State<StreamSheet> {
       final nuvioStreams = await nuvioFuture;
       final scraped = await scraperFuture;
       final playtorrio = await playtorrioFuture;
+      final pluginStreams = await pluginFuture;
       final combined = <StreamSource>[];
       for (final list in lists) {
         combined.addAll(list);
       }
       combined.addAll(nuvioStreams);
       combined.addAll(scraped.streams);
+      combined.addAll(pluginStreams);
       combined.addAll(playtorrio);
       combined.addAll(embeds);
       if (!mounted) return;

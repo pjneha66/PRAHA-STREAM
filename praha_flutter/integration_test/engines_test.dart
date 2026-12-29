@@ -42,5 +42,29 @@ void main() {
     expect(scrape['failures'], isA<List>());
     expect(scrape['streams'], isEmpty);
     expect(sandbox.logs, isA<List>());
+
+    // The plugin runtime composes a plugin and runs getStreams in this runtime.
+    const pluginCode = '''
+module.exports = {
+  getStreams: async function (q) {
+    return [{ url: 'https://cdn.example/plugin.m3u8', type: 'hls', quality: '1080p', server: 'TestServer', headers: { Referer: 'https://site.example/' } }];
+  }
+};
+''';
+    final run = await sandbox.invoke('pluginRun', [
+      {'id': 'test-plugin', 'name': 'Test Plugin', 'url': 'https://example.invalid/plugin.js', 'types': ['movie', 'tv']},
+      {'tmdbId': 1, 'title': 'Test', 'isTv': false, 'type': 'movie'},
+      '',
+      null,
+      pluginCode,
+    ]);
+    expect(run, isA<Map>());
+    final runMap = Map<String, dynamic>.from(run as Map);
+    expect(runMap['ok'], isTrue, reason: '${runMap['error']}');
+    final streams = runMap['streams'] as List;
+    expect(streams, hasLength(1));
+    final firstStream = Map<String, dynamic>.from(streams.first as Map);
+    expect(firstStream['url'], 'https://cdn.example/plugin.m3u8');
+    expect(firstStream['sourceName'], contains('TestServer'));
   });
 }

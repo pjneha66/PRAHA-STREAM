@@ -14,6 +14,15 @@ import * as Flow from '../../../services/flowService';
 import { fetchYoutubeDetail, resolveChannelId, FLOW_RADIO, FLOW_SEARCH_SUGGESTIONS } from '../../../services/youtubeService';
 import { fetchDislikeStats, fetchSponsorSegments, fetchLyrics } from '../../../services/youtubeExtras';
 import { parseHeatMarkers } from '../../../services/youtubeHeat';
+import {
+  parsePluginRepo,
+  parsePluginStreams,
+  pluginStreamToResult,
+} from '../../../services/jsPlugins';
+import { createScraperAdapter, composeScraperScript } from '../../../services/scraperAdapter';
+import { createVegaRuntime } from '../../../services/vegaRuntime';
+import { assertPublicHttpUrl } from '../../../services/pluginNetwork';
+import axiosShim from './shims/axios';
 
 const g: any = globalThis;
 
@@ -176,4 +185,174 @@ g.__PRAHA_ENGINES = {
     extraKotatsuProviders[provider].chapters(item, 'off'),
   kotatsuPages: (provider: 'mangakatana' | 'mangatellers' | 'guyacubari', chapter: any) =>
     extraKotatsuProviders[provider].pages(chapter),
+};
+
+
+// ── Plugin repositories: JS plugins, scraper lists and Vega providers ────────
+// The same composition and runtimes the full app uses (jsPlugins,
+// scraperAdapter, vegaRuntime, pluginNetwork) driven by the sandbox's http()
+// door. Scripts run in this runtime with fetch hidden.
+
+function pluginHttp(url: string, opts: any = {}): Promise<any> {
+  return new Promise((resolve, reject) => {
+    let safe: string;
+    try {
+      safe = assertPublicHttpUrl(String(url)).toString();
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    g.http(safe, {
+      method: opts && opts.method ? opts.method : 'GET',
+      headers: (opts && opts.headers) || {},
+      body: opts && opts.body != null ? (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)) : null,
+      timeout: opts && opts.timeout ? opts.timeout : 20000,
+    }).then((res: any) => {
+      const status = Number(res && res.status) || 0;
+      resolve({
+        status,
+        url: (res && res.url) || safe,
+        headers: (res && res.headers) || {},
+        text: String(res && res.text != null ? res.text : ''),
+        error: res && res.error,
+      });
+    }, (error: any) => resolve({ status: 0, url: safe, headers: {}, text: '', error: String(error && error.message || error) }));
+  });
+}
+
+const PLUGIN_GLOBALS = [
+  'getStreams', '__scraperCatalog', '__scraperMeta', '__vegaCatalog', '__vegaMeta', '__vyseDescribe',
+  '__scrapers', '__vega', 'module', 'exports', '__pluginExports',
+];
+
+function clearPluginGlobals() {
+  for (const name of PLUGIN_GLOBALS) {
+    try { delete g[name]; } catch (_) { /* ignore */ }
+  }
+}
+
+async function fetchScriptText(url: string): Promise<string> {
+  const res = await pluginHttp(url, { timeout: 20000 });
+  if (!res.status) throw new Error(res.error || `Could not download ${url}.`);
+  if (res.status === 404) throw new Error(`That script is missing (404): ${url}`);
+  if (res.status < 200 || res.status >= 300) throw new Error(`The script's server answered ${res.status}: ${url}`);
+  if (res.text.length > 512 * 1024) throw new Error('That script is larger than 512 KB, so it was not run.');
+  return res.text;
+}
+
+async function composePluginCode(plugin: any, suppliedCode?: string): Promise<{ code: string; kind: string }> {
+  if (suppliedCode) return { code: suppliedCode, kind: plugin && plugin.vega ? 'vega' : plugin && plugin.scraper ? 'scraper' : 'plugin' };
+  if (plugin.vega) {
+    const distUrl = String(plugin.url || '').replace(/\/+$/, '');
+    const value = distUrl.slice(distUrl.lastIndexOf('/') + 1);
+    const base = distUrl.slice(0, distUrl.length - `/dist/${value}`.length);
+    const modules = ['posts', 'meta', 'stream', 'episodes', 'catalog'];
+    const codes = await Promise.all(modules.map(async (module) => {
+      try {
+        return await fetchScriptText(`${distUrl}/${module}.js`);
+      } catch (error) {
+        if (module === 'episodes' || module === 'catalog') return null;
+        throw error;
+      }
+    }));
+    const parts = [
+      `// @vega-provider ${value}`,
+      `// @vega-version ${plugin.version || ''}`,
+      `__vega.source(${JSON.stringify(base)}, ${JSON.stringify(value)});`,
+    ];
+    modules.forEach((module, index) => {
+      const code = codes[index];
+      if (code == null) return;
+      parts.push(
+        `__vega.module(${JSON.stringify(module)}, function (exports, module, require, __awaiter, providerGlobal) {`,
+        code,
+        '});',
+      );
+    });
+    parts.push(
+      'globalThis.__vegaCatalog = function (q) { return __vega.catalog(q); };',
+      'globalThis.__vegaMeta = function (q) { return __vega.meta(q); };',
+      'globalThis.__vyseDescribe = function () { return __vega.describe(); };',
+    );
+    return { code: parts.join('\n'), kind: 'vega' };
+  }
+  const code = await fetchScriptText(String(plugin.url || ''));
+  if (plugin.scraper) {
+    return { code: composeScraperScript(plugin.id, plugin.version || '', code), kind: 'scraper' };
+  }
+  return { code, kind: 'plugin' };
+}
+
+function pluginRequire(name: string): any {
+  if (name === 'cheerio' || name === 'cheerio-without-node-native' || name === 'react-native-cheerio') return g.cheerio;
+  if (name === 'crypto-js') return g.CryptoJS;
+  if (name === 'axios') return axiosShim;
+  throw new Error(`Cannot find module '${name}'`);
+}
+
+async function runPluginJob(plugin: any, composed: { code: string; kind: string }, query: any, entry?: string, args?: any) {
+  clearPluginGlobals();
+  const previousFetch = g.fetch;
+  const previousXhr = g.XMLHttpRequest;
+  const previousSocket = g.WebSocket;
+  g.fetch = undefined;
+  g.XMLHttpRequest = undefined;
+  g.WebSocket = undefined;
+  try {
+    if (composed.kind === 'scraper') g.__scrapers = createScraperAdapter(g);
+    if (composed.kind === 'vega') {
+      const runtime = createVegaRuntime(pluginHttp as any, axiosShim as any, g.cheerio);
+      g.__vega = {
+        source: runtime.source,
+        module: runtime.module,
+        catalog: runtime.catalog,
+        meta: runtime.meta,
+        describe: runtime.describe,
+      };
+    }
+    const moduleObj = { exports: {} as any };
+    const factory = new Function(
+      'module', 'exports', 'require',
+      `${composed.code}\n;return { exported: module.exports, localGetStreams: typeof getStreams === 'function' ? getStreams : undefined, local: function (name) { var fn = globalThis[name]; return typeof fn === 'function' ? fn : undefined; } };`,
+    );
+    const context = factory(moduleObj, moduleObj.exports, pluginRequire);
+    const exported = (context && context.exported) || {};
+    if (entry) {
+      const fn = (typeof exported[entry] === 'function' ? exported[entry] : undefined) || (context && context.local ? context.local(entry) : undefined);
+      if (typeof fn !== 'function') throw new Error(`This plugin has no ${entry}().`);
+      const callArgs = Array.isArray(args) ? args : [query];
+      const value = await fn.apply(exported, callArgs);
+      return { ok: true, value: value == null ? null : JSON.parse(JSON.stringify(value)) };
+    }
+    const getStreams = exported.getStreams || (context && context.localGetStreams) || g.getStreams;
+    if (typeof getStreams !== 'function') throw new Error('This plugin does not define getStreams().');
+    const raw = parsePluginStreams(await getStreams(query));
+    const streams = raw.map((stream, index) => pluginStreamToResult(stream, plugin, index));
+    return { ok: true, streams, raw };
+  } catch (error: any) {
+    return { ok: false, error: String((error && error.message) || error), streams: [], raw: [] };
+  } finally {
+    g.fetch = previousFetch;
+    g.XMLHttpRequest = previousXhr;
+    g.WebSocket = previousSocket;
+    clearPluginGlobals();
+  }
+}
+
+g.__PRAHA_ENGINES.pluginFetchRepo = async (rawUrl: string) => {
+  const url = assertPublicHttpUrl(String(rawUrl || '').trim()).toString();
+  const res = await pluginHttp(url, { timeout: 20000, headers: { Accept: 'application/json, text/plain, */*' } });
+  if (!res.status) throw new Error(res.error || `Could not reach ${url}.`);
+  if (res.status < 200 || res.status >= 300) throw new Error(`That repository's server answered ${res.status}.`);
+  if (res.text.length > 2 * 1024 * 1024) throw new Error('That repository file is too large to be a plugin list.');
+  return parsePluginRepo(res.text, url);
+};
+
+g.__PRAHA_ENGINES.pluginRun = async (plugin: any, query: any, entry?: string, args?: any, suppliedCode?: string) => {
+  try {
+    const composed = await composePluginCode(plugin, suppliedCode);
+    return await runPluginJob(plugin, composed, query, entry, args);
+  } catch (error: any) {
+    return { ok: false, error: String((error && error.message) || error), streams: [], raw: [] };
+  }
 };

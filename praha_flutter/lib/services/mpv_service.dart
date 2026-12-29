@@ -59,6 +59,9 @@ class MpvService {
 
   static Future<void> setVolume(num volume) => _channel.invokeMethod('setVolume', {'volume': volume});
   static Future<void> setRate(double rate) => _channel.invokeMethod('setRate', {'rate': rate});
+  static Future<void> setProperty(String name, String value) =>
+      _channel.invokeMethod('setProperty', {'name': name, 'value': value});
+
   static Future<void> stop() => _channel.invokeMethod('stop');
   static Future<void> release() => _channel.invokeMethod('release');
 

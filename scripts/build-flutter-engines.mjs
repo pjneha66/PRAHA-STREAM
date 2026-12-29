@@ -14,6 +14,7 @@ const shims = {
   'crypto-js': 'crypto-js.ts',
   'cheerio': 'cheerio.ts',
   '@capacitor/core': 'capacitor-core.ts',
+  'axios': 'axios.ts',
 };
 
 const shimPlugin = {
