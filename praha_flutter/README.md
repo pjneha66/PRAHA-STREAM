@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v5.0.0, preview)
+# PRAHA STREAM — Flutter (v5.1.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,6 +8,33 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed, and it stays the default download
 > and update target while this preview stabilises.
+>
+> Added in 5.1.0: **rule scrapers** (JSON-rule sources in the Extensions
+> family: paste a UniversalScraper config, browse its catalogs and search,
+> open a title and play its streams from the source sheet), the **extension
+> ecosystems** (Sora, SkyStream, Zangetsu and AnymeX: repository lists with
+> one-tap validated installs, Sora module settings, an ecosystem browser with
+> their streams in the source sheet, Zangetsu/AnymeX anime rows on the Anime
+> tab, AnymeX/Sora manga reader and Sora novel modules in Novels), **book
+> sites** (Anna's Archive, WeLib, Z-Library, OceanofPDF, Comics-All and
+> GetComics, with their file lists and the in-app reader), **Bookracy** in
+> Books, **IMDx/Tiffara** metadata (Settings dialog with Verify, Discover
+> search results and a fallback catalog, details enrichment), the **reading
+> source directories** (Kotatsu Redo, LNReader, IReader), **built-in novel
+> readers** (ReadNovelFull, The Wandering Inn, Standard Ebooks, Novgo) with
+> source toggles, **paragraph-level novel position** (restored after the text
+> is in, saved on scroll), the **AniCore anime catalogue** (trending, this
+> season, top rated, airing, movies, filterable browse, search with IMDx) and
+> **Anikura episode discussions** in the Anime detail and the title details,
+> **Telegram account videos in the Flutter player** (a native Media3 platform
+> view over the TDLib data source, with the chat's videos as the queue), the
+> **native Moctale page meter** (hidden WebView reading the live Meter when
+> the relay has none), **mpv extras** (audio/subtitle tracks, chapters, audio
+> and subtitle delay, subtitle style, sharpen shaders, refresh-rate matching),
+> **YouTube most-replayed heat, sponsor skip and lyrics**, the
+> **external-player chooser**, the **mini audio bar with now-playing for
+> music, radio and audiobooks**, and Media3 tuning settings that now play
+> through mpv.
 >
 > Added in 5.0.0: **reading extras** (saved comics/manga reading list, chapter
 > order toggle, pinch-zoom pages in the extra reader), **person pages** from

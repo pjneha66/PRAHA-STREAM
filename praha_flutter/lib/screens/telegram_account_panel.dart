@@ -8,6 +8,7 @@ import '../services/native_bridge.dart';
 import '../services/telegram_account_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
+import 'telegram_player_screen.dart';
 import '../widgets/remote_image.dart';
 
 /// "My Telegram" — sign in with a Telegram API ID/hash through TDLib, browse
@@ -35,7 +36,6 @@ class _TelegramAccountPanelState extends State<TelegramAccountPanel> {
   String _query = '';
   String _cursor = '';
   List<TelegramAccountVideo> _videos = const [];
-  String _opening = '';
   int _browseToken = 0;
   String? _profileId;
 
@@ -146,18 +146,14 @@ class _TelegramAccountPanelState extends State<TelegramAccountPanel> {
   Future<void> _play(TelegramAccountVideo video) async {
     final id = _profileId;
     if (id == null) return;
-    setState(() {
-      _error = null;
-      _opening = video.message;
-    });
-    try {
-      await TelegramAccountService.play(id, video.chat, video.message);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error is NativeBridgeException ? error.message : 'Could not open this video.');
-    } finally {
-      if (mounted) setState(() => _opening = '');
-    }
+    final index = _videos.indexWhere((entry) => entry.chat == video.chat && entry.message == video.message);
+    setState(() => _error = null);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => TelegramPlayerScreen(
+        videos: List<TelegramAccountVideo>.from(_videos),
+        startIndex: index < 0 ? 0 : index,
+      ),
+    ));
   }
 
   InputDecoration _inputDecoration(PrahaColors colors, String label) => InputDecoration(
@@ -400,10 +396,9 @@ class _TelegramAccountPanelState extends State<TelegramAccountPanel> {
                       ],
                       const SizedBox(height: 6),
                       GradientButton(
-                        label: _opening == video.message ? 'Opening…' : 'Play video',
+                        label: 'Play video',
                         height: 34,
-                        busy: _opening == video.message,
-                        onTap: _opening.isEmpty ? () => _play(video) : null,
+                        onTap: () => _play(video),
                       ),
                     ],
                   ),

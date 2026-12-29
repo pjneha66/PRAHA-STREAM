@@ -29,6 +29,8 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     private val streamProxy = PrahaStreamProxy()
     private var pendingVpnDns: String? = null
     private val videoDownloads: VideoDownloads by lazy { VideoDownloads(this) }
+    private val moctaleMeter = MoctalePageMeter()
+    private var uiChannel: MethodChannel? = null
 
     private val nativeExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
         4, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>(64)
@@ -83,6 +85,12 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             }
             pendingVpnDns = null
         }
+        if (requestCode == MOCTALE_REQUEST) {
+            if (resultCode == android.app.Activity.RESULT_OK) {
+                val raw = data?.getStringExtra(ProtectedEmbedActivity.EXTRA_MOCTALE_METER)
+                if (raw != null && raw.length <= 4096) uiChannel?.invokeMethod("moctaleMeter", raw)
+            }
+        }
     }
 
     private fun openProtectedEmbed(url: String): Boolean {
@@ -90,11 +98,34 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             if (url.isEmpty() || url.length > 4096 || !EmbedBlocklist.isPublicHttps(Uri.parse(url))) return false
             val intent = Intent(this, ProtectedEmbedActivity::class.java)
             intent.putExtra(ProtectedEmbedActivity.EXTRA_URL, url)
-            startActivity(intent)
+            if (MoctalePageMeter.isTitle(Uri.parse(url))) {
+                runOnUiThread {
+                    moctaleMeter.cancel(null)
+                    try {
+                        startActivityForResult(intent, MOCTALE_REQUEST)
+                    } catch (_: Exception) {
+                    }
+                }
+            } else startActivity(intent)
             true
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun loadMoctaleMeter(url: String): Boolean {
+        if (url.isEmpty() || url.length > 4096 || !MoctalePageMeter.isTitle(Uri.parse(url))) return false
+        runOnUiThread {
+            moctaleMeter.load(this, url) { meter ->
+                runOnUiThread { uiChannel?.invokeMethod("moctaleMeter", meter.toString()) }
+            }
+        }
+        return true
+    }
+
+    private fun cancelMoctaleMeter(url: String): Boolean {
+        runOnUiThread { moctaleMeter.cancel(url) }
+        return true
     }
 
     private fun openReaderFile(url: String): Boolean {
@@ -236,7 +267,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             }
             "torrStatus" -> com.praha.stream.torr.TorrServerHost.status().toString()
             "telegramAccountStatus", "telegramAccountCredentials", "telegramAccountAuth",
-            "telegramAccountVideos", "telegramAccountPlay" ->
+            "telegramAccountVideos", "telegramAccountPlay", "telegramAccountResolve" ->
                 com.praha.stream.telegram.TelegramAccountBridge.dispatch(this, method, JSONArray(args))
             "getProxyPort" -> streamProxy.port
             "proxyStreamUrl" -> if (isAllowedRemoteUrl(str(0))) streamProxy.buildProxyUrl(str(0), str(1)) else ""
@@ -245,6 +276,8 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             "setVpnEnabled" -> setVpnEnabled(bool(0, false), str(1))
             "getVpnStatus" -> PrahaDnsVpnService.isActive()
             "openProtectedEmbed" -> openProtectedEmbed(str(0))
+            "loadMoctaleMeter" -> loadMoctaleMeter(str(0))
+            "cancelMoctaleMeter" -> cancelMoctaleMeter(str(0))
             "openReaderFile" -> openReaderFile(str(0))
             "openArchiveLoan" -> openArchiveLoan(str(0))
             "queueHikariDownload" -> com.praha.stream.download.DownloadBridge.enqueue(this, str(0))
@@ -265,6 +298,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
 
     companion object {
         private const val VPN_CONSENT_REQUEST = 4242
+        private const val MOCTALE_REQUEST = 4243
 
         /** This device, its network, and the addresses that only exist inside one. */
         @JvmStatic
@@ -400,11 +434,39 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                 else -> result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/ui").setMethodCallHandler { call, result ->
+        uiChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/ui")
+        uiChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pipAvailable" -> result.success(
                     Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
                 )
+                "setRefreshRate" -> {
+                    val hz = call.argument<Number>("hz")?.toFloat() ?: 0f
+                    try {
+                        val attrs = window.attributes
+                        attrs.preferredRefreshRate = if (hz > 0f) hz else 0f
+                        window.attributes = attrs
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                }
+                "openExternalPlayer" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val pkg = call.argument<String>("package") ?: ""
+                    try {
+                        if (url.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), call.argument<String>("mime") ?: "video/*")
+                            if (pkg.isNotEmpty()) intent.setPackage(pkg)
+                            startActivity(if (pkg.isEmpty()) Intent.createChooser(intent, null) else intent)
+                            result.success(true)
+                        }
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                }
                 "enterPip" -> {
                     if (Build.VERSION.SDK_INT >= 26) {
                         try {
@@ -427,6 +489,35 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "praha/mpv-view", com.praha.stream.mpv.MpvPlatformViewFactory(applicationContext)
         )
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "praha/td-view", com.praha.stream.telegram.TdPlayerPlatformViewFactory()
+        )
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/td").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "load" -> {
+                    com.praha.stream.telegram.TdPlayerPlatformView.load(call.argument<String>("uri") ?: "")
+                    result.success(null)
+                }
+                "play" -> {
+                    com.praha.stream.telegram.TdPlayerPlatformView.play()
+                    result.success(null)
+                }
+                "pause" -> {
+                    com.praha.stream.telegram.TdPlayerPlatformView.pause()
+                    result.success(null)
+                }
+                "seek" -> {
+                    com.praha.stream.telegram.TdPlayerPlatformView.seek((call.argument<Number>("positionMs") ?: 0).toLong())
+                    result.success(null)
+                }
+                "stop" -> {
+                    com.praha.stream.telegram.TdPlayerPlatformView.stop()
+                    result.success(null)
+                }
+                "state" -> result.success(com.praha.stream.telegram.TdPlayerPlatformView.state().toString())
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "praha/mpv").setMethodCallHandler { call, result ->
             val engine = com.praha.stream.mpv.MpvEngine
             when (call.method) {
@@ -480,6 +571,20 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                     engine.command("set", call.argument<String>("name") ?: "", call.argument<Any>("value")?.toString() ?: "")
                     result.success(null)
                 }
+                "getProperty" -> result.success(engine.getProperty(call.argument<String>("name") ?: ""))
+                "shaderDir" -> {
+                    val dir = java.io.File(filesDir, "shaders").apply { mkdirs() }
+                    val names = listOf("sharpen.hook", "sharpen-strong.hook")
+                    names.forEach { name ->
+                        val out = java.io.File(dir, name)
+                        if (!out.exists()) {
+                            runCatching {
+                                assets.open("shaders/$name").use { input -> out.outputStream().use { input.copyTo(it) } }
+                            }
+                        }
+                    }
+                    result.success(dir.absolutePath)
+                }
                 "state" -> result.success(engine.state().toString())
                 else -> result.notImplemented()
             }
@@ -517,6 +622,8 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        moctaleMeter.cancel(null)
+        uiChannel = null
         PrahaNowPlayingService.listener = null
         PrahaNowPlayingService.hide(this)
         nowPlayingChannel = null

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../navigation.dart';
+import '../services/books_extra_service.dart';
 import '../services/books_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -13,9 +14,10 @@ import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import 'book_reader_screen.dart';
 
-/// Books — Project Gutenberg's catalog through Gutendex: popular classics when
-/// the search box is empty, title/author search otherwise, and a built-in
-/// reader for the plain-text editions.
+/// Books — Project Gutenberg's catalog through Gutendex and Bookracy's ebook
+/// catalog: popular classics or curated categories when the search box is
+/// empty, title/author search otherwise, and a built-in reader for the
+/// plain-text editions.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({super.key});
 
@@ -29,9 +31,11 @@ class _BooksScreenState extends State<BooksScreen> {
   Timer? _debounce;
 
   List<BookResult> _books = const [];
+  List<BookracySection> _bookracy = const [];
   bool _loading = true;
   String? _error;
   String _query = '';
+  String _source = 'gutenberg';
   int _token = 0;
 
   @override
@@ -57,6 +61,17 @@ class _BooksScreenState extends State<BooksScreen> {
       _error = null;
     });
     try {
+      if (_source == 'bookracy') {
+        final sections = _query.isEmpty
+            ? await BooksExtraService.bookracyFeatured()
+            : [BookracySection('Results', await BooksExtraService.bookracySearch(_query))];
+        if (!mounted || token != _token) return;
+        setState(() {
+          _bookracy = sections.where((section) => section.items.isNotEmpty).toList();
+          _loading = false;
+        });
+        return;
+      }
       final books = await _service.search(_query);
       if (!mounted || token != _token) return;
       setState(() {
@@ -67,9 +82,21 @@ class _BooksScreenState extends State<BooksScreen> {
       if (!mounted || token != _token) return;
       setState(() {
         _loading = false;
-        _error = error is BooksException ? error.message : 'The book catalog could not be loaded.';
+        _error = error is BooksException
+            ? error.message
+            : error.toString().replaceFirst('JsSandboxException: ', '').replaceFirst('Exception: ', '');
       });
     }
+  }
+
+  void _setSource(String source) {
+    if (_source == source) return;
+    setState(() {
+      _source = source;
+      _books = const [];
+      _bookracy = const [];
+    });
+    _load();
   }
 
   void _onSearchChanged(String value) {
@@ -168,6 +195,21 @@ class _BooksScreenState extends State<BooksScreen> {
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 10, PrahaSpace.pageH, 0),
+              child: Row(
+                children: [
+                  AuroraChip(label: 'Gutenberg', selected: _source == 'gutenberg', onTap: () => _setSource('gutenberg')),
+                  const SizedBox(width: 8),
+                  AuroraChip(label: 'Bookracy', selected: _source == 'bookracy', onTap: () => _setSource('bookracy')),
+                  const Spacer(),
+                  Text(
+                    _source == 'bookracy' ? 'Direct downloads' : 'Public domain',
+                    style: context.texts.labelSmall?.copyWith(color: colors.mutedDim, fontSize: 10.5),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 8),
             Expanded(child: _buildBody(context, colors)),
           ],
@@ -177,6 +219,7 @@ class _BooksScreenState extends State<BooksScreen> {
   }
 
   Widget _buildBody(BuildContext context, PrahaColors colors) {
+    if (_source == 'bookracy') return _buildBookracy(context, colors);
     if (_loading && _books.isEmpty) {
       return ListView.separated(
         padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 14, PrahaSpace.pageH, 30),
@@ -267,6 +310,101 @@ class _BooksScreenState extends State<BooksScreen> {
         );
       },
     );
+  }
+}
+
+extension _BookracyBody on _BooksScreenState {
+  Widget _buildBookracy(BuildContext context, PrahaColors colors) {
+    if (_loading && _bookracy.isEmpty) {
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 14, PrahaSpace.pageH, 30),
+        itemCount: 6,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, _) => const ShimmerBox(height: 108, radius: 20),
+      );
+    }
+    if (_error != null && _bookracy.isEmpty) {
+      return EmptyState(
+        icon: Icons.menu_book_rounded,
+        title: 'Bookracy couldn’t load',
+        message: _error!,
+        action: GradientButton(label: 'Try again', icon: Icons.refresh_rounded, onTap: _load),
+      );
+    }
+    if (_bookracy.isEmpty) {
+      return EmptyState(
+        icon: Icons.menu_book_rounded,
+        title: _query.isEmpty ? 'No books here yet' : 'No books match “$_query”',
+        message: 'Bookracy is unavailable. Search the other catalogs or retry.',
+      );
+    }
+    final rows = <Widget>[];
+    for (final section in _bookracy) {
+      rows.add(Padding(
+        padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 12, PrahaSpace.pageH, 8),
+        child: Text(section.label, style: context.texts.titleMedium?.copyWith(fontSize: 15)),
+      ));
+      for (final book in section.items) {
+        rows.add(Padding(
+          padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 0, PrahaSpace.pageH, 10),
+          child: GlassCard(
+            padding: const EdgeInsets.all(10),
+            radius: 20,
+            onTap: () async {
+              final url = book.downloadUrl;
+              if (url == null || url.isEmpty) return;
+              await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+            },
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: 62,
+                    height: 92,
+                    child: RemoteImage(url: book.coverUrl ?? '', fallbackIcon: Icons.menu_book_rounded),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(fontSize: 13.4, height: 1.25)),
+                      const SizedBox(height: 3),
+                      Text(book.authorsLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall?.copyWith(color: colors.muted, fontSize: 11.5)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 5,
+                        children: [
+                          MetaTag(label: book.format.toUpperCase()),
+                          if (book.year != null && book.year!.isNotEmpty) MetaTag(label: book.year!),
+                          if (book.size != null && book.size!.isNotEmpty) MetaTag(label: book.size!),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Pressable(
+                    onTap: () async {
+                      final url = book.downloadUrl;
+                      if (url == null || url.isEmpty) return;
+                      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                    },
+                    child: Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ));
+      }
+    }
+    return ListView(children: [...rows, const SizedBox(height: 24)]);
   }
 }
 

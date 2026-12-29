@@ -15,6 +15,9 @@ const shims = {
   'cheerio': 'cheerio.ts',
   '@capacitor/core': 'capacitor-core.ts',
   'axios': 'axios.ts',
+  'pluginTransport': 'pluginTransport.ts',
+  'pluginRuntime': 'pluginRuntime.ts',
+  'jszip': 'jszip.ts',
 };
 
 const shimPlugin = {

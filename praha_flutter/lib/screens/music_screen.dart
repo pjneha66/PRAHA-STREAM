@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/global_audio.dart';
 import '../services/music_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -21,7 +22,7 @@ class MusicScreen extends StatefulWidget {
 
 class _MusicScreenState extends State<MusicScreen> {
   final MusicService _service = MusicService();
-  final AudioPlayer _player = AudioPlayer();
+  AudioPlayer get _player => GlobalAudio.instance.player;
   final TextEditingController _search = TextEditingController();
   StreamSubscription<PlayerState>? _stateSub;
   StreamSubscription<void>? _completeSub;
@@ -67,7 +68,6 @@ class _MusicScreenState extends State<MusicScreen> {
     _debounce?.cancel();
     _stateSub?.cancel();
     _completeSub?.cancel();
-    _player.dispose();
     _service.dispose();
     _search.dispose();
     super.dispose();
@@ -126,9 +126,12 @@ class _MusicScreenState extends State<MusicScreen> {
       _currentIndex = index;
     });
     try {
-      await _player.stop();
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.play(UrlSource(track.streamUrl));
+      await GlobalAudio.instance.playUrl(
+        track.streamUrl,
+        title: track.title,
+        subtitle: track.artist,
+        artwork: track.artworkUrl,
+      );
       if (!mounted) return;
       setState(() => _connecting = false);
     } catch (_) {

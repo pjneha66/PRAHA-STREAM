@@ -4,8 +4,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../navigation.dart';
 import '../services/app_state.dart';
+import '../services/books_extra_service.dart';
 import '../services/debrid_service.dart';
 import '../services/playback_tuning.dart';
+import '../services/player_extras.dart';
 import '../services/tmdb_client.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -28,6 +30,113 @@ class SettingsScreen extends StatelessWidget {
   String _maskKey(String key) {
     if (key.length <= 8) return '••••••';
     return '${key.substring(0, 4)}••••${key.substring(key.length - 4)}';
+  }
+
+  Future<void> _editImdx(BuildContext context, AppState app) async {
+    final base = TextEditingController(text: app.settings.imdxBaseUrl);
+    final key = TextEditingController(text: app.settings.imdxApiKey);
+    var enabled = app.settings.imdxEnabled;
+    String status = '';
+    var verifying = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = dialogContext.praha;
+        return StatefulBuilder(builder: (dialogContext, setDialogState) {
+          return Dialog(
+            backgroundColor: colors.surfaceHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: colors.lineStrong),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('IMDx metadata', style: dialogContext.texts.titleLarge),
+                  const SizedBox(height: 6),
+                  Text(
+                    'An optional, key-free IMDb-style metadata API (api.tiffara.com). TMDB stays the primary catalog; IMDx adds search results and richer details.',
+                    style: dialogContext.texts.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: Text('Enable IMDx', style: dialogContext.texts.titleSmall?.copyWith(fontSize: 13))),
+                      Switch(
+                        value: enabled,
+                        onChanged: (value) => setDialogState(() => enabled = value),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: base,
+                    style: dialogContext.texts.bodyLarge?.copyWith(fontSize: 13),
+                    decoration: const InputDecoration(labelText: 'Base URL (default https://api.tiffara.com)', isDense: true),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: key,
+                    obscureText: true,
+                    style: dialogContext.texts.bodyLarge?.copyWith(fontSize: 13),
+                    decoration: const InputDecoration(labelText: 'API key (optional)', isDense: true),
+                  ),
+                  if (status.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(status, style: dialogContext.texts.bodySmall?.copyWith(color: colors.muted, fontSize: 11.5)),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Pressable(
+                        onTap: verifying
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  verifying = true;
+                                  status = 'Checking…';
+                                });
+                                try {
+                                  await BooksExtraService.imdxVerify(ImdxSettings(baseUrl: base.text, apiKey: key.text));
+                                  setDialogState(() {
+                                    verifying = false;
+                                    status = 'IMDx answered.';
+                                  });
+                                } catch (error) {
+                                  setDialogState(() {
+                                    verifying = false;
+                                    status = '$error';
+                                  });
+                                }
+                              },
+                        child: Text('Verify', style: dialogContext.texts.labelLarge?.copyWith(color: colors.accent)),
+                      ),
+                      const Spacer(),
+                      Pressable(
+                        onTap: () => Navigator.of(dialogContext).pop(),
+                        child: Text('Cancel', style: dialogContext.texts.labelLarge?.copyWith(color: colors.muted)),
+                      ),
+                      const SizedBox(width: 16),
+                      GradientButton(
+                        label: 'Save',
+                        height: 40,
+                        onTap: () {
+                          app.setImdx(enabled: enabled, baseUrl: base.text, apiKey: key.text);
+                          Navigator.of(dialogContext).pop();
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
   }
 
   Future<void> _editTmdbKey(BuildContext context, AppState app) async {
@@ -275,6 +384,40 @@ class SettingsScreen extends StatelessWidget {
                               color: app.hasTmdb
                                   ? colors.success
                                   : colors.mutedDim,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            GlassCard(
+              padding: EdgeInsets.zero,
+              radius: 20,
+              onTap: () => _editImdx(context, app),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    _RowIcon(icon: Icons.manage_search_rounded, active: app.settings.imdxEnabled),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('IMDx metadata', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                          const SizedBox(height: 2),
+                          Text(
+                            app.settings.imdxEnabled
+                                ? 'On · ${app.settings.imdxBaseUrl.isEmpty ? 'api.tiffara.com' : app.settings.imdxBaseUrl}'
+                                : 'Off · extra IMDb-style metadata for Discover',
+                            style: context.texts.bodySmall?.copyWith(
+                              color: app.settings.imdxEnabled ? colors.success : colors.mutedDim,
                               fontSize: 11.5,
                             ),
                           ),
@@ -681,17 +824,23 @@ class _PlaybackTuningCardState extends State<_PlaybackTuningCard> {
   bool _night = false;
   bool _limiter = false;
   int _buffer = 128;
+  List<String> _shaders = const [];
+  bool _refreshMatch = false;
   bool _loaded = false;
 
   @override
   void initState() {
     super.initState();
-    PlaybackTuning.load().then((value) {
+    Future.wait([PlaybackTuning.load(), PlaybackTuning.loadExtras()]).then((values) {
       if (!mounted) return;
+      final value = values[0] as ({bool nightMode, bool peakLimiter, int bufferMb});
+      final extras = values[1] as ({List<String> shaders, bool refreshMatch});
       setState(() {
         _night = value.nightMode;
         _limiter = value.peakLimiter;
         _buffer = value.bufferMb;
+        _shaders = extras.shaders;
+        _refreshMatch = extras.refreshMatch;
         _loaded = true;
       });
     });
@@ -765,6 +914,47 @@ class _PlaybackTuningCardState extends State<_PlaybackTuningCard> {
                     PlaybackTuning.save(bufferMb: size);
                   },
                 ),
+            ],
+          ),
+          Divider(color: colors.line, height: 22),
+          Text('Upscaling shaders', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final shader in playerShaders)
+                AuroraChip(
+                  label: shader.name,
+                  selected: _shaders.contains(shader.id),
+                  onTap: () {
+                    final next = Set<String>.from(_shaders);
+                    if (!next.add(shader.id)) next.remove(shader.id);
+                    setState(() => _shaders = next.toList());
+                    PlaybackTuning.saveExtras(shaders: _shaders);
+                  },
+                ),
+            ],
+          ),
+          Divider(color: colors.line, height: 22),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Match refresh rate', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                    Text('Pick the smallest panel rate that shows the video frame rate evenly (mpv engine).', style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _refreshMatch,
+                onChanged: (value) {
+                  setState(() => _refreshMatch = value);
+                  PlaybackTuning.saveExtras(refreshMatch: value);
+                },
+              ),
             ],
           ),
         ],

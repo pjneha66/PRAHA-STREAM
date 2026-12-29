@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/audiobook_service.dart';
+import '../services/global_audio.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/reveal.dart';
@@ -21,7 +22,7 @@ class AudiobookDetailScreen extends StatefulWidget {
 }
 
 class _AudiobookDetailScreenState extends State<AudiobookDetailScreen> {
-  final AudioPlayer _player = AudioPlayer();
+  AudioPlayer get _player => GlobalAudio.instance.player;
   StreamSubscription<PlayerState>? _stateSub;
   StreamSubscription<void>? _completeSub;
 
@@ -57,7 +58,6 @@ class _AudiobookDetailScreenState extends State<AudiobookDetailScreen> {
   void dispose() {
     _stateSub?.cancel();
     _completeSub?.cancel();
-    _player.dispose();
     super.dispose();
   }
 
@@ -70,9 +70,12 @@ class _AudiobookDetailScreenState extends State<AudiobookDetailScreen> {
       _currentIndex = index;
     });
     try {
-      await _player.stop();
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.play(UrlSource(section.listenUrl));
+      await GlobalAudio.instance.playUrl(
+        section.listenUrl,
+        title: widget.book.title,
+        subtitle: section.title,
+        artwork: null,
+      );
       if (!mounted) return;
       setState(() => _connecting = false);
     } catch (_) {

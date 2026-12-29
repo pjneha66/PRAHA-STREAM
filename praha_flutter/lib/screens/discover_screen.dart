@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
+import '../services/books_extra_service.dart';
 import '../services/tmdb_client.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -49,13 +50,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     }
   }
 
+  ImdxSettings? _imdxSettings(AppState app) => app.settings.imdxEnabled
+      ? ImdxSettings(enabled: true, baseUrl: app.settings.imdxBaseUrl, apiKey: app.settings.imdxApiKey)
+      : null;
+
   Future<void> _onKeyChanged() async {
-    final tmdb = context.read<AppState>().tmdb;
+    final app = context.read<AppState>();
+    final tmdb = app.tmdb;
     if (tmdb == null) {
+      List<MediaItem> fallback = const [];
+      final imdx = _imdxSettings(app);
+      if (imdx != null) {
+        try {
+          fallback = await BooksExtraService.imdxList(imdx);
+        } catch (_) {
+          fallback = const [];
+        }
+      }
       if (mounted) {
         setState(() {
-          _browse = const [];
-          _results = const [];
+          _browse = fallback;
+          _results = fallback;
           _genres = const [];
           _error = null;
         });
@@ -102,11 +117,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   Future<void> _run() async {
     final app = context.read<AppState>();
     final tmdb = app.tmdb;
+    final imdx = _imdxSettings(app);
     final query = _controller.text.trim();
     final token = ++_requestToken;
-    if (tmdb == null) {
+    if (tmdb == null && (imdx == null || query.isEmpty)) {
       setState(() {
-        _results = const [];
+        _results = _browse;
         _error = null;
         _loading = false;
       });
@@ -119,9 +135,23 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     try {
       List<MediaItem> items;
       if (query.isNotEmpty) {
-        items = await tmdb.search(query);
+        items = tmdb != null ? await tmdb.search(query) : const <MediaItem>[];
+        if (imdx != null) {
+          try {
+            final extra = await BooksExtraService.imdxSearch(query, imdx);
+            final known = items.map((item) => '${item.title.toLowerCase()}|${item.year}').toSet();
+            items = [
+              ...items,
+              ...extra.where((entry) => known.add('${entry.title.toLowerCase()}|${entry.year}')),
+            ];
+          } catch (_) {
+            // TMDB results still stand when IMDx is unreachable.
+          }
+        }
+      } else if (tmdb == null && imdx != null) {
+        items = _browse.isEmpty ? await BooksExtraService.imdxList(imdx) : _browse;
       } else if (_genre != null) {
-        items = await tmdb.discover(type: _typeFilter ?? MediaType.movie, genreIds: [_genre!.id]);
+        items = await tmdb!.discover(type: _typeFilter ?? MediaType.movie, genreIds: [_genre!.id]);
       } else {
         items = _browse;
       }

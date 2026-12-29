@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/global_audio.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/aurora_background.dart';
 import '../widgets/glass.dart';
@@ -84,6 +85,12 @@ class _ShellScreenState extends State<ShellScreen> {
                   return Stack(
                     children: [
                       Positioned.fill(child: content),
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 92 + bottomInset,
+                        child: const MiniAudioBar(),
+                      ),
                       Positioned(
                         left: 16,
                         right: 16,
@@ -290,6 +297,64 @@ class _RailButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// The app-wide audio bar: music, radio and audiobooks keep playing across
+/// screens, with play/pause and close right above the bottom navigation.
+class MiniAudioBar extends StatelessWidget {
+  const MiniAudioBar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    return ListenableBuilder(
+      listenable: GlobalAudio.instance,
+      builder: (context, _) {
+        final audio = GlobalAudio.instance;
+        if (!audio.active) return const SizedBox.shrink();
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: colors.surfaceHigher.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.lineStrong),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 20, offset: const Offset(0, 8))],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: colors.accent.withValues(alpha: 0.16)),
+                child: Icon(audio.live ? Icons.radio_rounded : Icons.music_note_rounded, color: colors.accent, size: 17),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(audio.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.labelMedium?.copyWith(fontSize: 12, fontWeight: FontWeight.w800)),
+                    if (audio.subtitle != null && audio.subtitle!.isNotEmpty)
+                      Text(audio.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall?.copyWith(color: colors.muted, fontSize: 10.5)),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: Icon(audio.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: colors.accent, size: 22),
+                onPressed: audio.toggle,
+              ),
+              IconButton(
+                icon: Icon(Icons.close_rounded, color: colors.muted, size: 18),
+                onPressed: audio.stop,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

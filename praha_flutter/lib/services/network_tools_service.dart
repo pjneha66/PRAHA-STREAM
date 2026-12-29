@@ -89,6 +89,25 @@ class NetworkToolsService {
     }
   }
 
+  /// Loads the live Meter on a Moctale title page in a hidden WebView; the
+  /// answer arrives through [UiBridge.onMoctaleMeter].
+  static Future<bool> loadMoctaleMeter(String url) async {
+    try {
+      final raw = await NativeBridge.invoke('loadMoctaleMeter', [url]);
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> cancelMoctaleMeter(String url) async {
+    try {
+      await NativeBridge.invoke('cancelMoctaleMeter', [url]);
+    } catch (_) {
+      // The hidden page is already gone.
+    }
+  }
+
   /// Queues a background download in the native engine (multi-connection).
   static Future<String> queueDownload(Map<String, dynamic> options) async {
     try {

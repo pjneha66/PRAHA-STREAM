@@ -8,7 +8,9 @@ import '../services/reading_saved.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
+import '../widgets/reading_source_directory.dart';
 import '../widgets/remote_image.dart';
+import 'eco_manga_screen.dart';
 
 /// The extra comic & manga sources ported from the React app: Sanka Comic
 /// (BacaKomik, Komikindo, Shinigami, Kiryuu), Comick's WEBTOON gateway,
@@ -115,6 +117,62 @@ class _ExtraReadingScreenState extends State<ExtraReadingScreen> {
 
   String get _sourceLabel => _sources.where((source) => source.id == _source).map((source) => source.label).firstOrNull ?? _source;
 
+  Future<void> _openDirectory() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.praha.bgSoft,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.7,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(width: 42, height: 4, decoration: BoxDecoration(color: sheetContext.praha.mutedDim.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(99))),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Source directories', style: sheetContext.texts.titleLarge?.copyWith(fontSize: 19))),
+                    GlassIconButton(icon: Icons.close_rounded, size: 34, iconSize: 16, onTap: () => Navigator.of(sheetContext).pop()),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                  children: [
+                    ReadingSourceDirectory(
+                      repository: 'kotatsu',
+                      label: 'Kotatsu Redo',
+                      collapseListings: true,
+                      initiallyOpen: true,
+                      readers: {
+                        'MangaKatana': () {
+                          Navigator.of(sheetContext).pop();
+                          _onSource('mangakatana');
+                        },
+                        'MangaTellers': () {
+                          Navigator.of(sheetContext).pop();
+                          _onSource('mangatellers');
+                        },
+                        'Guya Cubari': () {
+                          Navigator.of(sheetContext).pop();
+                          _onSource('guyacubari');
+                        },
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.praha;
@@ -138,6 +196,23 @@ class _ExtraReadingScreenState extends State<ExtraReadingScreen> {
                       ],
                     ),
                   ),
+                  GlassIconButton(
+                    icon: Icons.explore_rounded,
+                    size: 38,
+                    iconSize: 18,
+                    tooltip: 'Kotatsu source directory',
+                    onTap: _openDirectory,
+                  ),
+                  if (_isManga) ...[
+                    const SizedBox(width: 6),
+                    GlassIconButton(
+                      icon: Icons.extension_rounded,
+                      size: 38,
+                      iconSize: 18,
+                      tooltip: 'Manga extensions',
+                      onTap: () => Navigator.of(context).push(prahaRoute(const EcoMangaScreen())),
+                    ),
+                  ],
                 ],
               ),
             ),

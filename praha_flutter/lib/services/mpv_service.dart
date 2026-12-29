@@ -62,6 +62,22 @@ class MpvService {
   static Future<void> setProperty(String name, String value) =>
       _channel.invokeMethod('setProperty', {'name': name, 'value': value});
 
+  static Future<String?> getProperty(String name) async {
+    try {
+      return await _channel.invokeMethod<String>('getProperty', {'name': name});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String?> shaderDir() async {
+    try {
+      return await _channel.invokeMethod<String>('shaderDir');
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> stop() => _channel.invokeMethod('stop');
   static Future<void> release() => _channel.invokeMethod('release');
 

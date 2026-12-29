@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -5,9 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
+import '../services/books_extra_service.dart';
 import '../services/moctale_service.dart';
+import '../services/network_tools_service.dart';
 import '../services/tmdb_client.dart';
+import '../services/ui_bridge.dart';
 import '../theme/praha_theme.dart';
+import '../widgets/anime_discussion.dart';
 import '../widgets/aurora_background.dart';
 import '../widgets/glass.dart';
 import '../widgets/poster_card.dart';
@@ -55,8 +62,32 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
 
   Future<void> _load() async {
-    final tmdb = context.read<AppState>().tmdb;
+    final app = context.read<AppState>();
+    final tmdb = app.tmdb;
+    final imdx = app.settings.imdxEnabled
+        ? ImdxSettings(enabled: true, baseUrl: app.settings.imdxBaseUrl, apiKey: app.settings.imdxApiKey)
+        : null;
     if (tmdb == null) {
+      if (imdx != null && ((_item.imdbId ?? '').isNotEmpty || _item.source == 'imdx')) {
+        if (mounted) {
+          setState(() {
+            _loading = true;
+            _error = null;
+          });
+        }
+        var enriched = _item;
+        try {
+          enriched = await BooksExtraService.imdxEnrich(_item, imdx);
+        } catch (_) {
+          // The title stays as listed.
+        }
+        if (!mounted) return;
+        setState(() {
+          _item = enriched;
+          _loading = false;
+        });
+        return;
+      }
       if (mounted) setState(() => _loading = false);
       return;
     }
@@ -68,9 +99,17 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
     try {
       final details = await tmdb.details(_item);
+      var loadedItem = details.item;
+      if (imdx != null && (loadedItem.imdbId ?? '').isNotEmpty) {
+        try {
+          loadedItem = await BooksExtraService.imdxEnrich(loadedItem, imdx);
+        } catch (_) {
+          // TMDB's answer stands when IMDx is unreachable.
+        }
+      }
       if (!mounted) return;
       setState(() {
-        _item = details.item;
+        _item = loadedItem;
         _cast = details.cast;
         _similar = details.similar;
         _seasons = details.seasons;
@@ -252,6 +291,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         ),
                       ],
                       _MoctaleCard(title: item.title, year: item.year, type: item.type == MediaType.tv ? 'series' : 'movie'),
+                      const SizedBox(height: 12),
+                      AnimeDiscussionSection(
+                        key: ValueKey('discussion:${item.key}'),
+                        item: item,
+                        totalEpisodes: (item.anime?['episodeCount'] as num?)?.toInt() ?? 0,
+                      ),
                       const SizedBox(height: 16),
                       Row(
                         children: [
@@ -636,20 +681,74 @@ class _MoctaleCard extends StatefulWidget {
 
 class _MoctaleCardState extends State<_MoctaleCard> {
   MoctaleResult? _result;
+  bool _loadingPage = false;
+  bool _pageRequested = false;
+
+  bool get _isAndroid => Platform.isAndroid;
 
   @override
   void initState() {
     super.initState();
+    UiBridge.ensureHandler();
     MoctaleService.fetch(title: widget.title, year: widget.year, type: widget.type).then((value) {
-      if (mounted && value != null) setState(() => _result = value);
+      if (!mounted || value == null) return;
+      setState(() => _result = value);
+      _requestNativeMeter(value);
     });
+  }
+
+  @override
+  void dispose() {
+    final result = _result;
+    if (UiBridge.onMoctaleMeter == _onNativeMeter) UiBridge.onMoctaleMeter = null;
+    if (result != null && _isAndroid) NetworkToolsService.cancelMoctaleMeter(result.url);
+    super.dispose();
+  }
+
+  void _onNativeMeter(String raw) {
+    final result = _result;
+    if (!mounted || result == null) return;
+    try {
+      final parsed = MoctaleService.parse(jsonDecode(raw));
+      if (parsed == null || parsed.url != result.url) return;
+      setState(() {
+        _result = parsed;
+        _loadingPage = false;
+      });
+    } catch (_) {
+      // A malformed answer leaves the card on its relay result.
+    }
+  }
+
+  /// When the relay has no live values, Android reads them from the real
+  /// Moctale page in a hidden WebView.
+  void _requestNativeMeter(MoctaleResult result) {
+    if (!_isAndroid || _pageRequested || result.buckets.isNotEmpty || result.url.isEmpty) return;
+    _pageRequested = true;
+    UiBridge.onMoctaleMeter = _onNativeMeter;
+    setState(() => _loadingPage = true);
+    Future<void>.delayed(const Duration(seconds: 11), () {
+      if (mounted && _loadingPage) setState(() => _loadingPage = false);
+    });
+    NetworkToolsService.loadMoctaleMeter(result.url).then((started) {
+      if (mounted && !started) setState(() => _loadingPage = false);
+    });
+  }
+
+  Future<void> _openMoctale(String url) async {
+    if (_isAndroid) {
+      final opened = await NetworkToolsService.openProtectedEmbed(url);
+      if (opened) return;
+    }
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    if (result == null || (result.buckets.isEmpty && result.score == null)) return const SizedBox.shrink();
+    if (result == null) return const SizedBox.shrink();
     final colors = context.praha;
+    final hasBuckets = result.buckets.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: GlassCard(
@@ -665,9 +764,16 @@ class _MoctaleCardState extends State<_MoctaleCard> {
                 Text('Moctale meter', style: context.texts.labelMedium?.copyWith(fontSize: 11.5)),
                 const Spacer(),
                 if (result.score != null) RatingPill(value: result.score! / 10, compact: true),
+                if (hasBuckets) ...[
+                  const SizedBox(width: 6),
+                  Pressable(
+                    onTap: () => _openMoctale(result.url),
+                    child: Text('Moctale', style: context.texts.labelSmall?.copyWith(color: colors.accent, fontSize: 10.5)),
+                  ),
+                ],
               ],
             ),
-            if (result.buckets.isNotEmpty) ...[
+            if (hasBuckets) ...[
               const SizedBox(height: 8),
               for (final bucket in result.buckets)
                 Padding(
@@ -686,6 +792,20 @@ class _MoctaleCardState extends State<_MoctaleCard> {
                     ],
                   ),
                 ),
+            ] else ...[
+              const SizedBox(height: 6),
+              Text(
+                _loadingPage ? 'Loading live Meter…' : (_isAndroid ? 'Open Moctale if the site asks you to sign in.' : 'Live Meter unavailable.'),
+                style: context.texts.bodySmall?.copyWith(color: colors.muted, fontSize: 11),
+              ),
+              const SizedBox(height: 8),
+              GradientButton(
+                label: 'Open Moctale',
+                icon: Icons.open_in_new_rounded,
+                height: 36,
+                muted: true,
+                onTap: () => _openMoctale(result.url),
+              ),
             ],
           ],
         ),

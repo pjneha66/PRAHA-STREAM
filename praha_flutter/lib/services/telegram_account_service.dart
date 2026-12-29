@@ -121,4 +121,12 @@ class TelegramAccountService {
   static Future<void> play(String profileId, String chat, String message) async {
     await NativeBridge.invoke('telegramAccountPlay', [profileId, chat, message]);
   }
+
+  /// Resolves a chat video to the `hikari-td://` URI the Flutter player's
+  /// Media3 view reads (null when the video is unavailable).
+  static Future<String?> resolve(String profileId, String chat, String message) async {
+    final json = await NativeBridge.invokeObject('telegramAccountResolve', [profileId, chat, message]);
+    final uri = '${json?['uri'] ?? ''}';
+    return uri.isEmpty ? null : uri;
+  }
 }

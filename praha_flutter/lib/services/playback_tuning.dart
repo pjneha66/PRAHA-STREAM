@@ -1,6 +1,8 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'mpv_service.dart';
+import 'player_extras.dart';
+import 'ui_bridge.dart';
 
 /// Playback tuning — port of the React player's night-mode audio processor,
 /// peak limiter and buffer settings. The mpv engine applies them as native
@@ -11,6 +13,45 @@ class PlaybackTuning {
   static const String nightModeKey = 'praha3.playback.nightMode';
   static const String peakLimiterKey = 'praha3.playback.peakLimiter';
   static const String bufferMbKey = 'praha3.playback.bufferMb';
+  static const String shadersKey = 'praha3.playback.shaders';
+  static const String refreshMatchKey = 'praha3.playback.refreshMatch';
+
+  static Future<({List<String> shaders, bool refreshMatch})> loadExtras() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (
+      shaders: prefs.getStringList(shadersKey) ?? const [],
+      refreshMatch: prefs.getBool(refreshMatchKey) ?? false,
+    );
+  }
+
+  static Future<void> saveExtras({List<String>? shaders, bool? refreshMatch}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (shaders != null) await prefs.setStringList(shadersKey, shaders);
+    if (refreshMatch != null) await prefs.setBool(refreshMatchKey, refreshMatch);
+  }
+
+  /// Applies the enabled mpv user shaders (the .hook files unpacked natively).
+  static Future<void> applyShaders() async {
+    final extras = await loadExtras();
+    final dir = await MpvService.shaderDir();
+    if (dir == null || dir.isEmpty) return;
+    final chain = shaderChain(extras.shaders, (file) => '$dir/$file');
+    try {
+      await MpvService.setProperty('glsl-shaders', chain ?? '');
+    } catch (_) {
+      // Shader support is best effort.
+    }
+  }
+
+  /// Matches the display refresh rate to the video once mpv knows its fps.
+  static Future<void> applyRefreshRate() async {
+    final extras = await loadExtras();
+    if (!extras.refreshMatch) return;
+    final fps = double.tryParse((await MpvService.getProperty('container-fps')) ?? '');
+    if (fps == null || fps <= 0) return;
+    final rate = refreshRateFor(fps);
+    if (rate != null) await UiBridge.setRefreshRate(rate.toDouble());
+  }
 
   static Future<({bool nightMode, bool peakLimiter, int bufferMb})> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -51,3 +92,4 @@ class PlaybackTuning {
     }
   }
 }
+

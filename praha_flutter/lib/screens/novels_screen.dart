@@ -3,18 +3,31 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../navigation.dart';
+import '../services/eco_service.dart';
+import '../services/novel_builtin_service.dart';
 import '../services/novel_service.dart';
+import '../services/reading_extras.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
+import '../widgets/reading_source_directory.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import 'novel_detail_screen.dart';
+import 'novel_extra_screens.dart';
 
-/// Novels — LNReader-compatible plugin repositories, run in the QuickJS
-/// sandbox: browse popular/latest, search, read chapters with prev/next and a
-/// Continue reading shelf.
+const _posterGrid = SliverGridDelegateWithFixedCrossAxisCount(
+  crossAxisCount: 3,
+  mainAxisSpacing: 14,
+  crossAxisSpacing: 12,
+  childAspectRatio: 0.58,
+);
+
+/// Novels — the built-in readers (ReadNovelFull, The Wandering Inn, Standard
+/// Ebooks, Novgo), installed Sora novel modules and LNReader-compatible plugin
+/// repositories (run in the QuickJS sandbox): popular/latest, search, reading
+/// with the place inside each chapter remembered, and a Continue shelf.
 class NovelsScreen extends StatefulWidget {
   const NovelsScreen({super.key});
 
@@ -29,9 +42,16 @@ class _NovelsScreenState extends State<NovelsScreen> {
 
   List<NovelPluginRepository> _repos = const [];
   List<NovelPluginEntry> _plugins = const [];
+  Map<String, BuiltinNovelInfo> _builtins = const {};
+  List<EcoExtension> _ecoNovels = const [];
+  List<String> _disabled = const [];
   List<NovelRecent> _recent = const [];
-  NovelPluginEntry? _plugin;
+  String _source = '';
+
   List<NovelBook> _books = const [];
+  List<BuiltinNovel> _builtinItems = const [];
+  List<Map<String, dynamic>> _ecoItems = const [];
+  bool _hasMore = false;
   bool _loading = true;
   bool _loadingMore = false;
   bool _latest = false;
@@ -39,6 +59,27 @@ class _NovelsScreenState extends State<NovelsScreen> {
   int _page = 1;
   String? _error;
   int _token = 0;
+
+  NovelPluginEntry? get _plugin => _source.startsWith('plugin:')
+      ? _plugins.where((plugin) => 'plugin:${plugin.url}' == _source).firstOrNull
+      : null;
+
+  EcoExtension? get _ecoExtension =>
+      _source.startsWith('eco:') ? _ecoNovels.where((entry) => 'eco:${entry.key}' == _source).firstOrNull : null;
+
+  String get _sourceLabel {
+    if (_source.startsWith('plugin:')) return _plugin?.name ?? 'Plugin';
+    if (_source.startsWith('eco:')) return _ecoExtension?.name ?? 'Extension';
+    return _builtins[_source]?.label ?? _source;
+  }
+
+  bool _enabled(String id) => NovelSourcesService.isEnabled(id, _disabled);
+
+  bool _offered(String id) {
+    if (id.startsWith('eco:')) return _ecoNovels.any((entry) => 'eco:${entry.key}' == id);
+    if (id.startsWith('plugin:')) return _plugins.any((plugin) => 'plugin:${plugin.url}' == id);
+    return _builtins.containsKey(id);
+  }
 
   @override
   void initState() {
@@ -56,6 +97,16 @@ class _NovelsScreenState extends State<NovelsScreen> {
     super.dispose();
   }
 
+  String _fallbackSource() {
+    final firstBuiltin = _builtins.keys.where(_enabled).firstOrNull;
+    if (firstBuiltin != null) return firstBuiltin;
+    final firstPlugin = _plugins.where((plugin) => _enabled('plugin:${plugin.url}')).firstOrNull;
+    if (firstPlugin != null) return 'plugin:${firstPlugin.url}';
+    final firstEco = _ecoNovels.firstOrNull;
+    if (firstEco != null) return 'eco:${firstEco.key}';
+    return '';
+  }
+
   Future<void> _loadSources() async {
     setState(() {
       _loading = true;
@@ -63,27 +114,51 @@ class _NovelsScreenState extends State<NovelsScreen> {
     });
     final repos = await _service.loadRepositories();
     final plugins = [for (final repo in repos) ...repo.plugins];
+    Map<String, BuiltinNovelInfo> builtins = const {};
+    try {
+      builtins = await NovelBuiltinService.sources();
+    } catch (_) {
+      builtins = const {};
+    }
+    List<EcoExtension> ecoNovels = const [];
+    try {
+      ecoNovels = await EcoService.readingList('novel');
+    } catch (_) {
+      ecoNovels = const [];
+    }
+    final disabled = await NovelSourcesService.readDisabled();
     final recent = await _service.recent();
     if (!mounted) return;
-    NovelPluginEntry? selected = _plugin;
-    if (selected == null || !plugins.any((plugin) => plugin.url == selected!.url)) {
-      selected = plugins.isEmpty ? null : plugins.first;
-    }
     setState(() {
       _repos = repos;
       _plugins = plugins;
+      _builtins = builtins;
+      _ecoNovels = ecoNovels;
+      _disabled = disabled;
       _recent = recent;
-      _plugin = selected;
+    });
+    var selected = _source;
+    final usable = selected.isNotEmpty &&
+        _offered(selected) &&
+        (selected.startsWith('eco:') || _enabled(selected));
+    if (!usable) {
+      selected = _fallbackSource();
+      setState(() => _source = selected);
+    }
+    setState(() {
       _loading = false;
       _books = const [];
+      _builtinItems = const [];
+      _ecoItems = const [];
+      _hasMore = false;
       _page = 1;
     });
-    if (selected != null) await _loadBooks(reset: true);
+    if (selected.isNotEmpty) await _loadBooks(reset: true);
   }
 
   Future<void> _loadBooks({required bool reset}) async {
-    final plugin = _plugin;
-    if (plugin == null) return;
+    final source = _source;
+    if (source.isEmpty) return;
     final token = ++_token;
     final page = reset ? 1 : _page + 1;
     setState(() {
@@ -91,11 +166,66 @@ class _NovelsScreenState extends State<NovelsScreen> {
         _loading = true;
         _error = null;
         _books = const [];
+        _builtinItems = const [];
+        _ecoItems = const [];
       } else {
         _loadingMore = true;
       }
     });
     try {
+      if (source.startsWith('eco:')) {
+        final extension = _ecoExtension;
+        if (extension == null) {
+          setState(() {
+            _loading = false;
+            _loadingMore = false;
+          });
+          return;
+        }
+        final result = await EcoService.novelSearch(extension, _query, page);
+        if (!mounted || token != _token) return;
+        final items = result.items;
+        setState(() {
+          _ecoItems = reset ? items : [..._ecoItems, ...items];
+          _books = [
+            for (final item in _ecoItems)
+              NovelBook(
+                path: '${item['url'] ?? ''}',
+                name: '${item['title'] ?? 'Novel'}',
+                cover: item['cover'] as String?,
+              ),
+          ];
+          _hasMore = result.hasMore;
+          _page = page;
+          _loading = false;
+          _loadingMore = false;
+        });
+        return;
+      }
+      if (!source.startsWith('plugin:')) {
+        final result = await NovelBuiltinService.search(source, _query, page);
+        if (!mounted || token != _token) return;
+        setState(() {
+          _builtinItems = reset ? result.items : [..._builtinItems, ...result.items];
+          _books = [
+            for (final novel in _builtinItems)
+              NovelBook(path: novel.url, name: novel.title, cover: novel.cover),
+          ];
+          _hasMore = result.hasMore;
+          _page = page;
+          _loading = false;
+          _loadingMore = false;
+        });
+        return;
+      }
+      final plugin = _plugin;
+      if (plugin == null) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+        });
+        return;
+      }
       final books = _query.isEmpty
           ? await _service.popularNovels(plugin, page: page, latest: _latest)
           : await _service.searchNovels(plugin, _query, page: page);
@@ -108,6 +238,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
           _books = [..._books, ...books];
           _page = page;
         }
+        _hasMore = books.length >= 20;
         _loading = false;
         _loadingMore = false;
       });
@@ -116,7 +247,9 @@ class _NovelsScreenState extends State<NovelsScreen> {
       setState(() {
         _loading = false;
         _loadingMore = false;
-        if (reset) _error = error is NovelException ? error.message : '${plugin.name} could not be reached.';
+        if (reset) {
+          _error = error is NovelException ? error.message : '$_sourceLabel could not be reached.';
+        }
       });
     }
   }
@@ -141,6 +274,35 @@ class _NovelsScreenState extends State<NovelsScreen> {
     if (_latest == latest) return;
     setState(() => _latest = latest);
     _loadBooks(reset: true);
+  }
+
+  Future<void> _chooseSource(String id) async {
+    if (id == _source || id.isEmpty) return;
+    if (!id.startsWith('eco:') && !_enabled(id)) {
+      await _toggleSource(id);
+      return;
+    }
+    setState(() => _source = id);
+    _query = '';
+    _search.clear();
+    await _loadBooks(reset: true);
+  }
+
+  Future<void> _toggleSource(String id) async {
+    final next = await NovelSourcesService.toggle(id);
+    if (!mounted) return;
+    setState(() => _disabled = next);
+    if (!_enabled(_source) && !_source.startsWith('eco:')) {
+      final fallback = _fallbackSource();
+      setState(() => _source = fallback);
+      if (fallback.isNotEmpty) await _loadBooks(reset: true);
+    }
+  }
+
+  Future<void> _enableAllSources() async {
+    await NovelSourcesService.enableAll();
+    if (!mounted) return;
+    setState(() => _disabled = const []);
   }
 
   Future<void> _addRepository() async {
@@ -273,21 +435,198 @@ class _NovelsScreenState extends State<NovelsScreen> {
     );
   }
 
-  Future<void> _pickPlugin() async {
-    final picked = await showModalBottomSheet<NovelPluginEntry>(
+  List<({String id, String label, String note})> get _sourceOptions {
+    final out = <({String id, String label, String note})>[];
+    for (final entry in _builtins.entries) {
+      if (!_enabled(entry.key)) continue;
+      out.add((id: entry.key, label: entry.value.label, note: 'Built-in reader'));
+    }
+    for (final extension in _ecoNovels) {
+      out.add((id: 'eco:${extension.key}', label: extension.name, note: 'Extension'));
+    }
+    for (final plugin in _plugins) {
+      final id = 'plugin:${plugin.url}';
+      if (!_enabled(id)) continue;
+      out.add((id: id, label: plugin.name, note: 'LNReader plugin'));
+    }
+    return out;
+  }
+
+  Future<void> _pickSource() async {
+    final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: context.praha.bgSoft,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (context) => _PluginPickerSheet(plugins: _plugins, selectedUrl: _plugin?.url),
+      builder: (context) => _SourcePickerSheet(options: _sourceOptions, selectedId: _source),
     );
     if (picked == null || !mounted) return;
-    if (picked.url == _plugin?.url) return;
-    setState(() => _plugin = picked);
-    _loadBooks(reset: true);
+    await _chooseSource(picked);
   }
 
-  void _openBook(NovelBook book, {String? initialChapterPath}) {
+  Future<void> _manageSources() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.praha.bgSoft,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (sheetContext) => StatefulBuilder(builder: (sheetContext, setSheet) {
+        final colors = sheetContext.praha;
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * 0.68,
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(width: 42, height: 4, decoration: BoxDecoration(color: colors.mutedDim.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(99))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('Sources · choose what you read from', style: sheetContext.texts.titleMedium)),
+                      GlassIconButton(icon: Icons.close_rounded, size: 34, iconSize: 16, onTap: () => Navigator.of(sheetContext).pop()),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 16),
+                    children: [
+                      for (final entry in _builtins.entries)
+                        _sourceToggle(sheetContext, entry.key, entry.value.label, sheetContext, setSheet),
+                      for (final plugin in _plugins)
+                        _sourceToggle(sheetContext, 'plugin:${plugin.url}', '${plugin.name} (plugin)', sheetContext, setSheet),
+                    ],
+                  ),
+                ),
+                if (_disabled.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: GradientButton(
+                      label: 'Turn every source back on',
+                      muted: true,
+                      expand: true,
+                      height: 42,
+                      onTap: () async {
+                        await _enableAllSources();
+                        setSheet(() {});
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _sourceToggle(BuildContext context, String id, String label, BuildContext sheetContext, StateSetter setSheet) {
+    final colors = context.praha;
+    final checked = _enabled(id);
+    return Pressable(
+      onTap: () async {
+        final next = await NovelSourcesService.toggle(id);
+        if (!mounted) return;
+        setState(() => _disabled = next);
+        setSheet(() {});
+        if (!_enabled(_source) && !_source.startsWith('eco:')) {
+          final fallback = _fallbackSource();
+          if (fallback.isNotEmpty && fallback != _source) {
+            setState(() => _source = fallback);
+            await _loadBooks(reset: true);
+          }
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 19, color: checked ? colors.accent : colors.mutedDim),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, style: context.texts.bodyMedium?.copyWith(fontSize: 13.2))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDirectories() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.praha.bgSoft,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.7,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(width: 42, height: 4, decoration: BoxDecoration(color: sheetContext.praha.mutedDim.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(99))),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Source directories', style: sheetContext.texts.titleLarge?.copyWith(fontSize: 19))),
+                    GlassIconButton(icon: Icons.close_rounded, size: 34, iconSize: 16, onTap: () => Navigator.of(sheetContext).pop()),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                  children: [
+                    ReadingSourceDirectory(
+                      repository: 'lnreader',
+                      label: 'LNReader',
+                      readers: {
+                        'The Wandering Inn': () {
+                          Navigator.of(sheetContext).pop();
+                          _chooseSource('wanderinginn');
+                        },
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    ReadingSourceDirectory(
+                      repository: 'ireader',
+                      label: 'IReader',
+                      readers: {
+                        'Standard Ebooks': () {
+                          Navigator.of(sheetContext).pop();
+                          _chooseSource('standardebooks');
+                        },
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBook(NovelBook book, {String? initialChapterPath}) async {
+    final source = _source;
+    if (source.startsWith('eco:')) {
+      final extension = _ecoExtension;
+      final item = _ecoItems.where((entry) => '${entry['url'] ?? ''}' == book.path).firstOrNull;
+      if (extension == null || item == null) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => EcoNovelDetailScreen(extension: extension, novel: item),
+      ));
+      return;
+    }
+    if (!source.startsWith('plugin:')) {
+      final novel = _builtinItems.where((entry) => entry.url == book.path).firstOrNull;
+      if (novel == null) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => BuiltinNovelDetailScreen(novel: novel, sourceLabel: _sourceLabel),
+      ));
+      return;
+    }
     final plugin = _plugin;
     if (plugin == null) return;
     Navigator.of(context)
@@ -307,7 +646,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add the repository this book came from again to continue it.')));
       return;
     }
-    setState(() => _plugin = plugin);
+    setState(() => _source = 'plugin:${plugin.url}');
     _openBook(recent.book, initialChapterPath: recent.chapterPath);
   }
 
@@ -315,7 +654,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
   Widget build(BuildContext context) {
     final colors = context.praha;
     final topInset = MediaQuery.paddingOf(context).top;
-    final hasMore = _books.length >= 20;
+    final isPlugin = _source.startsWith('plugin:');
 
     return Scaffold(
       backgroundColor: colors.bg,
@@ -335,9 +674,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
                       children: [
                         Text('Novels', style: context.texts.headlineMedium?.copyWith(fontSize: 24)),
                         Text(
-                          _plugins.isEmpty
-                              ? 'LNReader plugins in a sandbox'
-                              : '${_plugin?.name ?? 'LNReader'} · ${_plugins.length} plugin${_plugins.length == 1 ? '' : 's'}',
+                          _source.isEmpty ? 'Built-in readers · LNReader plugins · extensions' : '$_sourceLabel · ${_builtins.length + _plugins.length + _ecoNovels.length} sources',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: context.texts.bodySmall?.copyWith(color: colors.muted),
@@ -345,13 +682,15 @@ class _NovelsScreenState extends State<NovelsScreen> {
                       ],
                     ),
                   ),
+                  GlassIconButton(icon: Icons.tune_rounded, size: 38, iconSize: 18, tooltip: 'Sources', onTap: _manageSources),
+                  const SizedBox(width: 6),
                   GlassIconButton(icon: Icons.folder_open_rounded, size: 38, iconSize: 17, tooltip: 'Repositories', onTap: _manageRepositories),
                   const SizedBox(width: 6),
                   GlassIconButton(icon: Icons.add_rounded, size: 38, iconSize: 19, tooltip: 'Add repository', onTap: _addRepository),
                 ],
               ),
             ),
-            if (_plugins.isNotEmpty) ...[
+            if (_source.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 14, PrahaSpace.pageH, 0),
                 child: Container(
@@ -373,7 +712,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
                           decoration: InputDecoration(
                             isDense: true,
                             border: InputBorder.none,
-                            hintText: 'Search ${_plugin?.name ?? 'novels'}',
+                            hintText: 'Search $_sourceLabel',
                             hintStyle: context.texts.bodyMedium?.copyWith(color: colors.mutedDim, fontSize: 13.5),
                             contentPadding: const EdgeInsets.symmetric(vertical: 13),
                           ),
@@ -397,16 +736,20 @@ class _NovelsScreenState extends State<NovelsScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: PrahaSpace.pageH),
                   children: [
-                    AuroraChip(label: _plugin?.name ?? 'Source', icon: Icons.tune_rounded, selected: true, onTap: _pickPlugin),
+                    AuroraChip(label: _sourceLabel, icon: Icons.tune_rounded, selected: true, onTap: _pickSource),
                     const SizedBox(width: 8),
-                    AuroraChip(label: 'Popular', icon: Icons.local_fire_department_rounded, selected: !_latest, onTap: () => _setMode(latest: false)),
-                    const SizedBox(width: 8),
-                    AuroraChip(label: 'Latest', icon: Icons.bolt_rounded, selected: _latest, onTap: () => _setMode(latest: true)),
+                    if (isPlugin) ...[
+                      AuroraChip(label: 'Popular', icon: Icons.local_fire_department_rounded, selected: !_latest, onTap: () => _setMode(latest: false)),
+                      const SizedBox(width: 8),
+                      AuroraChip(label: 'Latest', icon: Icons.bolt_rounded, selected: _latest, onTap: () => _setMode(latest: true)),
+                      const SizedBox(width: 8),
+                    ],
+                    AuroraChip(label: 'Directories', icon: Icons.explore_rounded, selected: false, onTap: _openDirectories),
                   ],
                 ),
               ),
             ],
-            Expanded(child: _buildBody(colors, hasMore)),
+            Expanded(child: _buildBody(colors, _hasMore)),
           ],
         ),
       ),
@@ -417,21 +760,18 @@ class _NovelsScreenState extends State<NovelsScreen> {
     if (_loading && _books.isEmpty) {
       return const Padding(padding: EdgeInsets.only(top: 10), child: SkeletonGrid(count: 9));
     }
-    if (_loading && _plugins.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.4));
-    }
-    if (_plugins.isEmpty) {
+    if (_builtins.isEmpty && _plugins.isEmpty && _ecoNovels.isEmpty) {
       return EmptyState(
         icon: Icons.menu_book_rounded,
-        title: 'No novel plugins yet',
-        message: 'Add an LNReader-compatible repository (its plugins.json) and its plugins appear here — popular, search and chapter reading run in the JS sandbox.',
+        title: 'No novel sources yet',
+        message: 'Add an LNReader-compatible repository (its plugins.json) or switch a source back on in Sources.',
         action: GradientButton(label: 'Add repository', icon: Icons.add_rounded, onTap: _addRepository),
       );
     }
     if (_error != null && _books.isEmpty) {
       return EmptyState(
         icon: Icons.cloud_off_rounded,
-        title: '${_plugin?.name ?? 'The plugin'} couldn’t load',
+        title: '$_sourceLabel couldn’t load',
         message: _error!,
         action: GradientButton(label: 'Try again', icon: Icons.refresh_rounded, onTap: () => _loadBooks(reset: true)),
       );
@@ -490,7 +830,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
             child: EmptyState(
               icon: Icons.search_off_rounded,
               title: _query.isEmpty ? 'No books listed' : 'No matches for “$_query”',
-              message: _query.isEmpty ? 'Try Latest, or another plugin.' : 'Try a shorter title or another source.',
+              message: _query.isEmpty ? 'Try another source or search a title.' : 'Try a shorter title or another source.',
             ),
           )
         else
@@ -498,7 +838,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 12, PrahaSpace.pageH, 0),
-            gridDelegate: posterGridDelegate,
+            gridDelegate: _posterGrid,
             itemCount: _books.length,
             itemBuilder: (context, index) {
               final book = _books[index];
@@ -531,7 +871,7 @@ class _NovelsScreenState extends State<NovelsScreen> {
             },
           ),
         const SizedBox(height: 14),
-        if (hasMore && _query.isEmpty)
+        if (hasMore)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: PrahaSpace.pageH),
             child: GradientButton(
@@ -549,26 +889,24 @@ class _NovelsScreenState extends State<NovelsScreen> {
   }
 }
 
-class _PluginPickerSheet extends StatefulWidget {
-  const _PluginPickerSheet({required this.plugins, this.selectedUrl});
-  final List<NovelPluginEntry> plugins;
-  final String? selectedUrl;
+class _SourcePickerSheet extends StatefulWidget {
+  const _SourcePickerSheet({required this.options, required this.selectedId});
+
+  final List<({String id, String label, String note})> options;
+  final String selectedId;
 
   @override
-  State<_PluginPickerSheet> createState() => _PluginPickerSheetState();
+  State<_SourcePickerSheet> createState() => _SourcePickerSheetState();
 }
 
-class _PluginPickerSheetState extends State<_PluginPickerSheet> {
+class _SourcePickerSheetState extends State<_SourcePickerSheet> {
   String _query = '';
 
   @override
   Widget build(BuildContext context) {
     final colors = context.praha;
-    final plugins = widget.plugins
-        .where((plugin) =>
-            _query.isEmpty ||
-            plugin.name.toLowerCase().contains(_query.toLowerCase()) ||
-            (plugin.lang ?? '').toLowerCase().contains(_query.toLowerCase()))
+    final options = widget.options
+        .where((option) => _query.isEmpty || option.label.toLowerCase().contains(_query.toLowerCase()))
         .toList();
     return SafeArea(
       child: SizedBox(
@@ -595,7 +933,7 @@ class _PluginPickerSheetState extends State<_PluginPickerSheet> {
                   isDense: true,
                   filled: true,
                   fillColor: colors.surface.withValues(alpha: 0.9),
-                  hintText: 'Filter plugins',
+                  hintText: 'Filter sources',
                   hintStyle: context.texts.bodyMedium?.copyWith(color: colors.mutedDim, fontSize: 13),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: colors.line)),
                   enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: colors.line)),
@@ -607,14 +945,14 @@ class _PluginPickerSheetState extends State<_PluginPickerSheet> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
                 children: [
-                  for (final plugin in plugins)
+                  for (final option in options)
                     Pressable(
-                      onTap: () => Navigator.of(context).pop(plugin),
+                      onTap: () => Navigator.of(context).pop(option.id),
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 4),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: plugin.url == widget.selectedUrl ? colors.accent.withValues(alpha: 0.14) : Colors.transparent,
+                          color: option.id == widget.selectedId ? colors.accent.withValues(alpha: 0.14) : Colors.transparent,
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
@@ -624,22 +962,17 @@ class _PluginPickerSheetState extends State<_PluginPickerSheet> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    plugin.name,
+                                    option.label,
                                     style: context.texts.titleSmall?.copyWith(
                                       fontSize: 13,
-                                      color: plugin.url == widget.selectedUrl ? colors.accent : colors.text,
+                                      color: option.id == widget.selectedId ? colors.accent : colors.text,
                                     ),
                                   ),
-                                  Text(
-                                    [if ((plugin.lang ?? '').isNotEmpty) plugin.lang!, if (plugin.site.isNotEmpty) plugin.site].join(' · '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: context.texts.labelSmall?.copyWith(color: colors.mutedDim, fontSize: 10.2),
-                                  ),
+                                  Text(option.note, style: context.texts.labelSmall?.copyWith(color: colors.mutedDim, fontSize: 10.2)),
                                 ],
                               ),
                             ),
-                            if (plugin.url == widget.selectedUrl) Icon(Icons.check_circle_rounded, color: colors.accent, size: 18),
+                            if (option.id == widget.selectedId) Icon(Icons.check_circle_rounded, color: colors.accent, size: 18),
                           ],
                         ),
                       ),

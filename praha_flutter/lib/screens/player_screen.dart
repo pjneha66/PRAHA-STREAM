@@ -11,7 +11,9 @@ import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
 import '../services/intro_service.dart';
+import '../services/network_tools_service.dart';
 import '../services/now_playing.dart';
+import '../services/playback_tuning.dart';
 import '../services/player_extras.dart';
 import '../services/scrobble_service.dart';
 import '../services/subtitle_tools.dart';
@@ -32,6 +34,9 @@ class PlaybackSource {
   final String? episodeLabel;
   final Map<String, String> headers;
   final List<PlayerChapter> chapters;
+  final List<({double percent, double value})> heat;
+  final List<IntroSegment> sponsors;
+  final List<({double ms, String text})> lyrics;
 
   const PlaybackSource({
     required this.url,
@@ -42,6 +47,9 @@ class PlaybackSource {
     this.episodeLabel,
     this.headers = const {},
     this.chapters = const [],
+    this.heat = const [],
+    this.sponsors = const [],
+    this.lyrics = const [],
   });
 }
 
@@ -108,6 +116,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _nowPlayingShown = false;
   bool _lastNowPlayingPlaying = false;
   int _lastNowPlayingSecond = -1;
+  String? _lyricText;
 
   PlaybackSource? get _source => widget.queue.isEmpty ? null : widget.queue[_index.clamp(0, widget.queue.length - 1)];
 
@@ -159,6 +168,77 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _pulseControls();
         break;
     }
+  }
+
+  void _updateLyric(int positionMs) {
+    final lyrics = _source?.lyrics ?? const <({double ms, String text})>[];
+    if (lyrics.isEmpty) {
+      if (_lyricText != null) _lyricText = null;
+      return;
+    }
+    String? active;
+    for (final line in lyrics) {
+      if (line.ms <= positionMs + 200) {
+        active = line.text;
+      } else {
+        break;
+      }
+    }
+    _lyricText = active;
+  }
+
+  Future<void> _openExternalPlayerSheet() async {
+    final source = _source;
+    if (source == null) return;
+    _hideTimer?.cancel();
+    final options = const [
+      (label: 'Choose an app', package: ''),
+      (label: 'VLC', package: 'org.videolan.vlc'),
+      (label: 'mpv', package: 'is.xyz.mpv'),
+      (label: 'MX Player', package: 'com.mxtech.videoplayer.ad'),
+      (label: 'Just Player', package: 'com.brouken.player'),
+    ];
+    final picked = await showModalBottomSheet<({String label, String package})>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final colors = context.praha;
+        return SafeArea(
+          top: false,
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            decoration: BoxDecoration(color: colors.surfaceHigh, borderRadius: BorderRadius.circular(26), border: Border.all(color: colors.lineStrong)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Open in another player', style: context.texts.titleMedium),
+                const SizedBox(height: 8),
+                for (final option in options)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(Icons.open_in_new_rounded, size: 18, color: colors.accent),
+                    title: Text(option.label, style: context.texts.titleSmall?.copyWith(fontSize: 13)),
+                    onTap: () => Navigator.of(context).pop(option),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    var url = source.url;
+    if (source.headers.isNotEmpty) {
+      final proxied = await NetworkToolsService.proxyStreamUrl(source.url, source.headers);
+      if (proxied.isNotEmpty) url = proxied;
+    }
+    final opened = await UiBridge.openExternalPlayer(url, title: source.mediaTitle ?? '', package: picked.package);
+    if (!opened && mounted) {
+      _showNotice(picked.package.isEmpty ? 'No video player is installed.' : '${picked.label} is not installed.');
+    }
+    _pulseControls();
   }
 
   void _publishNowPlaying() {
@@ -358,8 +438,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     final autoSource = widget.queue[_index.clamp(0, widget.queue.length - 1)];
+    final tuning = Platform.isAndroid ? await PlaybackTuning.load() : null;
+    final tuningActive = tuning != null && (tuning.nightMode || tuning.peakLimiter || tuning.bufferMb != 128);
     if (!widget.forceMedia3 &&
-        (_app?.settings.preferMpv ?? false) &&
+        ((_app?.settings.preferMpv ?? false) || tuningActive) &&
         Platform.isAndroid &&
         RegExp(r'^https?://').hasMatch(autoSource.url)) {
       if (mounted) {
@@ -434,6 +516,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final second = value.position.inSeconds;
     if (second != _lastTickSecond && mounted) {
       _lastTickSecond = second;
+      _updateLyric(value.position.inMilliseconds);
       setState(() {});
     }
     if (value.isPlaying != _lastNowPlayingPlaying || second != _lastNowPlayingSecond) {
@@ -810,6 +893,63 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (input != null && input.trim().isNotEmpty) await _loadSubtitleFromInput(input);
   }
 
+  Widget _buildLyricOverlay(PrahaColors colors) {
+    return IgnorePointer(
+      child: Align(
+        alignment: const Alignment(0, 0.52),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(99)),
+            child: Text(_lyricText!, textAlign: TextAlign.center, style: context.texts.titleSmall?.copyWith(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildSponsorSkip() {
+    final controller = _controller;
+    final source = _source;
+    if (controller == null || !controller.value.isInitialized || source == null || source.sponsors.isEmpty) return null;
+    final position = controller.value.position.inMilliseconds / 1000;
+    IntroSegment? active;
+    for (final segment in source.sponsors) {
+      if (position >= segment.start && position < segment.end) active = segment;
+    }
+    if (active == null) return null;
+    final segment = active;
+    return Align(
+      alignment: Alignment.topRight,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 108, right: 16),
+          child: Pressable(
+            scale: 0.94,
+            onTap: () async {
+              await controller.seekTo(Duration(milliseconds: (segment.end * 1000).round()));
+              _pulseControls();
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.fast_forward_rounded, color: Colors.white, size: 17),
+                const SizedBox(width: 6),
+                Text(segment.label, style: context.texts.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSubtitleOverlay() {
     final text = _subtitleText;
     if (text == null) return const SizedBox.shrink();
@@ -949,7 +1089,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               if (_initializing) const Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
               if (_error != null && !_initializing) _buildError(colors),
               if (_subtitleText != null && !_initializing && _error == null) _buildSubtitleOverlay(),
+              if (_lyricText != null && _error == null && !_initializing) _buildLyricOverlay(colors),
               if (_error == null) ?_buildSkipIntro(),
+              if (_error == null) ?_buildSponsorSkip(),
               if (_flash != null) _buildFlash(constraints),
               if (_volumeHud) _buildVolumeHud(colors),
               if (_notice != null) _buildNotice(colors),
@@ -1180,6 +1322,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const SizedBox(width: 8),
                 ],
                 GlassIconButton(
+                  icon: Icons.open_in_new_rounded,
+                  size: 40,
+                  iconSize: 19,
+                  tooltip: 'Open in another player',
+                  onTap: _openExternalPlayerSheet,
+                ),
+                const SizedBox(width: 8),
+                GlassIconButton(
                   icon: Icons.subtitles_rounded,
                   size: 40,
                   iconSize: 19,
@@ -1286,6 +1436,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   accent: colors.accent,
                   accentAlt: colors.accentAlt,
                   marks: chapterMarks(source?.chapters ?? const [], duration.inSeconds.toDouble()),
+                  heat: source?.heat ?? const [],
                   onSeek: (fraction) {
                     if (!initialized) return;
                     controller.seekTo(duration * fraction);
@@ -1350,6 +1501,7 @@ class _SeekBar extends StatelessWidget {
     required this.accentAlt,
     required this.onSeek,
     this.marks = const [],
+    this.heat = const [],
   });
 
   final Duration position;
@@ -1359,6 +1511,7 @@ class _SeekBar extends StatelessWidget {
   final Color accentAlt;
   final ValueChanged<double> onSeek;
   final List<ChapterMark> marks;
+  final List<({double percent, double value})> heat;
 
   @override
   Widget build(BuildContext context) {
@@ -1391,6 +1544,10 @@ class _SeekBar extends StatelessWidget {
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
+                if (heat.isNotEmpty)
+                  Positioned.fill(
+                    child: CustomPaint(painter: _HeatPainter(heat)),
+                  ),
                 Container(
                   height: 4,
                   width: width * bufferFraction,
@@ -1438,4 +1595,33 @@ class _SeekBar extends StatelessWidget {
       },
     );
   }
+}
+
+
+/// YouTube's "Most replayed" bars drawn behind the seek bar.
+class _HeatPainter extends CustomPainter {
+  _HeatPainter(this.heat);
+  final List<({double percent, double value})> heat;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (heat.isEmpty || size.width <= 0) return;
+    final barWidth = (size.width / heat.length).clamp(1.0, 4.0);
+    final paint = Paint()..style = PaintingStyle.fill;
+    for (var i = 0; i < heat.length; i++) {
+      final entry = heat[i];
+      final value = entry.value.clamp(0.0, 1.0);
+      if (value < 0.05) continue;
+      final x = (size.width * entry.percent / 100).clamp(0.0, size.width - 1);
+      final h = 3 + value * 18;
+      paint.color = Colors.white.withValues(alpha: 0.14 + value * 0.34);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, size.height - h - 4, barWidth, h), const Radius.circular(2)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HeatPainter oldDelegate) => oldDelegate.heat != heat;
 }

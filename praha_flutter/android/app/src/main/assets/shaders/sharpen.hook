@@ -1,0 +1,19 @@
+//!HOOK MAIN
+//!BIND HOOKED
+//!DESC PRAHA sharpen (mild)
+//!WIDTH HOOKED.w
+//!HEIGHT HOOKED.h
+
+// A 3x3 unsharp mask: the four neighbours averaged against the centre, and a
+// third of the difference added back. Mild on purpose — the point of a shader
+// at this step is to undo a soft upscale, not to prime an edge for noise.
+vec4 hook() {
+    vec4 centre = HOOKED_tex(HOOKED_pos);
+    vec4 blur = (
+        HOOKED_texOff(vec2(-1.0, 0.0)) +
+        HOOKED_texOff(vec2(1.0, 0.0)) +
+        HOOKED_texOff(vec2(0.0, -1.0)) +
+        HOOKED_texOff(vec2(0.0, 1.0))
+    ) * 0.25;
+    return centre + (centre - blur) * 0.35;
+}

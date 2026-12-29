@@ -14,7 +14,7 @@ import 'radio_service.dart';
 import 'tmdb_client.dart';
 import 'xtream_service.dart';
 
-const String kAppVersion = '5.0.0';
+const String kAppVersion = '5.1.0';
 
 /// One profile on this device: its own name, avatar and PIN, and its own slice
 /// of the app's data (watchlist, progress, sources, settings).
@@ -72,6 +72,9 @@ class AppSettings {
   final String simklToken;
   final String simklClientId;
   final String updateChannel;
+  final bool imdxEnabled;
+  final String imdxBaseUrl;
+  final String imdxApiKey;
 
   const AppSettings({
     this.tmdbKey = '',
@@ -91,6 +94,9 @@ class AppSettings {
     this.simklToken = '',
     this.simklClientId = '',
     this.updateChannel = 'beta',
+    this.imdxEnabled = false,
+    this.imdxBaseUrl = '',
+    this.imdxApiKey = '',
   });
 
   PrahaPalette get palette => PrahaPalette.byId(accentId);
@@ -113,6 +119,9 @@ class AppSettings {
     String? simklToken,
     String? simklClientId,
     String? updateChannel,
+    bool? imdxEnabled,
+    String? imdxBaseUrl,
+    String? imdxApiKey,
   }) =>
       AppSettings(
         tmdbKey: tmdbKey ?? this.tmdbKey,
@@ -132,6 +141,9 @@ class AppSettings {
         simklToken: simklToken ?? this.simklToken,
         simklClientId: simklClientId ?? this.simklClientId,
         updateChannel: updateChannel ?? this.updateChannel,
+        imdxEnabled: imdxEnabled ?? this.imdxEnabled,
+        imdxBaseUrl: imdxBaseUrl ?? this.imdxBaseUrl,
+        imdxApiKey: imdxApiKey ?? this.imdxApiKey,
       );
 
   Map<String, dynamic> toJson() => {
@@ -152,6 +164,9 @@ class AppSettings {
         'simkl_token': simklToken,
         'simkl_client_id': simklClientId,
         'update_channel': updateChannel,
+        'imdx_enabled': imdxEnabled,
+        'imdx_base_url': imdxBaseUrl,
+        'imdx_api_key': imdxApiKey,
       };
 
   static AppSettings fromJson(Map<String, dynamic> json) => AppSettings(
@@ -178,6 +193,9 @@ class AppSettings {
         simklToken: (json['simkl_token'] as String?) ?? '',
         simklClientId: (json['simkl_client_id'] as String?) ?? '',
         updateChannel: (json['update_channel'] as String?) ?? 'beta',
+        imdxEnabled: (json['imdx_enabled'] as bool?) ?? false,
+        imdxBaseUrl: (json['imdx_base_url'] as String?) ?? '',
+        imdxApiKey: (json['imdx_api_key'] as String?) ?? '',
       );
 }
 
@@ -841,6 +859,15 @@ class AppState extends ChangeNotifier {
       traktClientId: traktClientId?.trim(),
       simklToken: simklToken?.trim(),
       simklClientId: simklClientId?.trim(),
+    );
+    _saveSettings();
+  }
+
+  void setImdx({bool? enabled, String? baseUrl, String? apiKey}) {
+    _settings = _settings.copyWith(
+      imdxEnabled: enabled,
+      imdxBaseUrl: baseUrl?.trim(),
+      imdxApiKey: apiKey?.trim(),
     );
     _saveSettings();
   }

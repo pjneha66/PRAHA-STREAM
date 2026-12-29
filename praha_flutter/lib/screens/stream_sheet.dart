@@ -8,8 +8,10 @@ import '../services/addon_client.dart';
 import '../services/app_state.dart';
 import '../services/debrid_service.dart';
 import '../services/download_manager.dart';
+import '../services/eco_service.dart';
 import '../services/embed_providers.dart';
 import '../services/film_engines.dart';
+import '../services/rule_scraper_service.dart';
 import '../services/nuvio_service.dart';
 import '../services/plugin_service.dart';
 import '../services/torr_server_service.dart';
@@ -103,6 +105,18 @@ class _StreamSheetState extends State<StreamSheet> {
     final pluginService = PluginService(tmdbKey: app.tmdbKey);
     final pluginRepos = (await pluginService.repositories()).where((repo) => repo.enabled).toList();
     final pluginCount = pluginRepos.fold<int>(0, (total, repo) => total + repo.plugins.where((plugin) => plugin.enabled && !plugin.comic).length);
+    // Installed video extension ecosystems (Sora, SkyStream, Zangetsu, AnymeX)
+    // are asked beside the plugins for the same title.
+    var ecoExtensions = const <EcoExtension>[];
+    try {
+      ecoExtensions = (await EcoService.list())
+          .where((entry) => entry.enabled && entry.kind != 'manga' && entry.kind != 'novel')
+          .toList();
+    } catch (_) {
+      ecoExtensions = const [];
+    }
+    final rulePayload = media.rule;
+    final ruleCount = rulePayload == null ? 0 : 1;
 
     final tmdbId = _tmdbId;
     final filmQuery = FilmQuery(
@@ -138,6 +152,8 @@ class _StreamSheetState extends State<StreamSheet> {
     final sourceCount = addons.length +
         (hasNuvio ? 1 : 0) +
         pluginCount +
+        ecoExtensions.length +
+        ruleCount +
         (canScrape ? scraperIds.length : 0) +
         (canPlaytorrio ? 1 : 0) +
         embeds.length;
@@ -215,11 +231,33 @@ class _StreamSheetState extends State<StreamSheet> {
               tmdbKey: app.tmdbKey,
             ).catchError((_) => <StreamSource>[])
           : Future.value(<StreamSource>[]);
+      final ecoFuture = ecoExtensions.isEmpty
+          ? Future.value(<StreamSource>[])
+          : Future.wait(ecoExtensions.map((extension) async {
+              try {
+                final ownId = extension.key == media.providerId ? media.providerMediaId : null;
+                return await EcoService.streams(
+                  extension,
+                  title: media.title,
+                  ownId: ownId,
+                  season: widget.season,
+                  episode: widget.episode,
+                );
+              } catch (_) {
+                return <StreamSource>[];
+              }
+            })).then((lists) => [for (final list in lists) ...list]);
+      final ruleFuture = rulePayload == null
+          ? Future.value(<StreamSource>[])
+          : RuleScraperService.streams(rulePayload, season: widget.season, episode: widget.episode)
+              .catchError((_) => <StreamSource>[]);
       final lists = await addonFuture;
       final nuvioStreams = await nuvioFuture;
       final scraped = await scraperFuture;
       final playtorrio = await playtorrioFuture;
       final pluginStreams = await pluginFuture;
+      final ecoStreams = await ecoFuture;
+      final ruleStreams = await ruleFuture;
       final combined = <StreamSource>[];
       for (final list in lists) {
         combined.addAll(list);
@@ -227,6 +265,8 @@ class _StreamSheetState extends State<StreamSheet> {
       combined.addAll(nuvioStreams);
       combined.addAll(scraped.streams);
       combined.addAll(pluginStreams);
+      combined.addAll(ecoStreams);
+      combined.addAll(ruleStreams);
       combined.addAll(playtorrio);
       combined.addAll(embeds);
       if (!mounted) return;

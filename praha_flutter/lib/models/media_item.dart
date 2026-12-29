@@ -36,6 +36,21 @@ class MediaItem {
   /// Stremio catalog, so stream requests address exactly what was listed.
   final String? stremioIdOverride;
 
+  /// The source that listed this title, for the engine-backed sources
+  /// (`anicore`, `sora`, `skystream`, `zangetsu`, `anymex`, `rule-scraper`).
+  final String? source;
+
+  /// An extension's key and its own id for this title, so its streams can be
+  /// asked for by id instead of a search.
+  final String? providerId;
+  final String? providerMediaId;
+
+  /// AniCore ids for the title (slug, malId, anilistId, anikuraId…).
+  final Map<String, dynamic>? anime;
+
+  /// The rule-scraper payload a JSON-rule title carries to the source list.
+  final Map<String, dynamic>? rule;
+
   const MediaItem({
     required this.id,
     required this.type,
@@ -57,6 +72,11 @@ class MediaItem {
     this.backdropUrlOverride,
     this.streamTypeOverride,
     this.stremioIdOverride,
+    this.source,
+    this.providerId,
+    this.providerMediaId,
+    this.anime,
+    this.rule,
   });
 
   static const _imageBase = 'https://image.tmdb.org/t/p';
@@ -120,6 +140,11 @@ class MediaItem {
     String? backdropUrlOverride,
     String? streamTypeOverride,
     String? stremioIdOverride,
+    String? source,
+    String? providerId,
+    String? providerMediaId,
+    Map<String, dynamic>? anime,
+    Map<String, dynamic>? rule,
   }) {
     return MediaItem(
       id: id,
@@ -142,8 +167,79 @@ class MediaItem {
       backdropUrlOverride: backdropUrlOverride ?? this.backdropUrlOverride,
       streamTypeOverride: streamTypeOverride ?? this.streamTypeOverride,
       stremioIdOverride: stremioIdOverride ?? this.stremioIdOverride,
+      source: source ?? this.source,
+      providerId: providerId ?? this.providerId,
+      providerMediaId: providerMediaId ?? this.providerMediaId,
+      anime: anime ?? this.anime,
+      rule: rule ?? this.rule,
     );
   }
+
+  /// One title from an engine's MediaItem shape (AniCore, an ecosystem
+  /// extension or a rule scraper): the same fields, mapped onto this model.
+  static MediaItem? tryFromEngine(Map<String, dynamic> json) {
+    final rawId = (json['id'] ?? '').toString().trim();
+    final title = (json['title'] ?? '').toString().trim();
+    if (rawId.isEmpty || title.isEmpty) return null;
+    final type = (json['type'] ?? 'movie').toString() == 'series' ? MediaType.tv : MediaType.movie;
+    final tmdb = int.tryParse('${json['tmdbId'] ?? ''}') ?? 0;
+    var hash = 0;
+    for (final unit in rawId.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    final ratingRaw = json['rating'];
+    final rating = ratingRaw is num ? ratingRaw.toDouble() : double.tryParse('${ratingRaw ?? ''}') ?? 0;
+    return MediaItem(
+      id: tmdb > 0 ? tmdb : (hash == 0 ? title.length : hash),
+      type: type,
+      title: title,
+      overview: (json['overview'] ?? '').toString().trim(),
+      posterUrlOverride: (json['poster'] ?? '').toString(),
+      backdropUrlOverride: (json['backdrop'] ?? '').toString(),
+      releaseDate: json['year']?.toString(),
+      voteAverage: rating > 10 ? rating / 10 : rating,
+      genres: (json['genres'] as List?)?.whereType<String>().toList() ?? const [],
+      runtime: _parseRuntimeMinutes(json['runtime']),
+      imdbId: (json['imdbId'] ?? '').toString().isEmpty ? null : json['imdbId'].toString(),
+      streamTypeOverride: type == MediaType.movie ? 'movie' : 'series',
+      stremioIdOverride: rawId,
+      source: json['source']?.toString(),
+      providerId: json['providerId']?.toString() ?? json['providerKey']?.toString(),
+      providerMediaId: json['providerMediaId']?.toString(),
+      anime: json['anime'] is Map ? Map<String, dynamic>.from(json['anime'] as Map) : null,
+      rule: json['ruleScraper'] is Map ? Map<String, dynamic>.from(json['ruleScraper'] as Map) : null,
+    );
+  }
+
+  static int? _parseRuntimeMinutes(Object? raw) {
+    if (raw is num) return raw.toInt();
+    final text = '${raw ?? ''}'.trim();
+    if (text.isEmpty) return null;
+    final hours = RegExp(r'(\d+)\s*h').firstMatch(text);
+    final minutes = RegExp(r'(\d+)\s*m').firstMatch(text);
+    final total = (int.tryParse(hours?.group(1) ?? '') ?? 0) * 60 + (int.tryParse(minutes?.group(1) ?? '') ?? 0);
+    return total > 0 ? total : int.tryParse(text);
+  }
+
+  /// The same title in the engines' MediaItem shape, for the AniCore and IMDx
+  /// calls that take one (enrichment, Anikura ids, matching).
+  Map<String, dynamic> toEngineJson() => {
+        'id': stremioIdOverride ?? (source == 'anicore' && anime?['slug'] != null ? 'anicore:${anime!['slug']}' : '$id'),
+        if (id > 0 && (source == null || source == 'anicore')) 'tmdbId': id,
+        if (imdbId != null && imdbId!.isNotEmpty) 'imdbId': imdbId,
+        'type': type == MediaType.movie ? 'movie' : 'series',
+        'title': title,
+        'overview': overview,
+        'poster': posterUrl,
+        'backdrop': backdropUrl,
+        if (year.isNotEmpty) 'year': year,
+        if (voteAverage > 0) 'rating': voteAverage,
+        'genres': genres,
+        if (source != null) 'source': source,
+        if (providerId != null) 'providerId': providerId,
+        if (providerMediaId != null) 'providerMediaId': providerMediaId,
+        if (anime != null) 'anime': anime,
+      };
 
   /// Maps one Stremio catalog meta into the same model the TMDB screens use.
   /// Titles from addons keep their own id and image URLs untouched.
@@ -275,6 +371,11 @@ class MediaItem {
         'backdrop_url': backdropUrlOverride,
         'stream_type': streamTypeOverride,
         'stremio_id': stremioIdOverride,
+        if (source != null) 'source': source,
+        if (providerId != null) 'provider_id': providerId,
+        if (providerMediaId != null) 'provider_media_id': providerMediaId,
+        if (anime != null) 'anime': anime,
+        if (rule != null) 'rule': rule,
       };
 
   static MediaItem fromJson(Map<String, dynamic> json) => MediaItem(
@@ -298,6 +399,11 @@ class MediaItem {
         backdropUrlOverride: json['backdrop_url'] as String?,
         streamTypeOverride: json['stream_type'] as String?,
         stremioIdOverride: json['stremio_id'] as String?,
+        source: json['source'] as String?,
+        providerId: json['provider_id'] as String?,
+        providerMediaId: json['provider_media_id'] as String?,
+        anime: json['anime'] is Map ? Map<String, dynamic>.from(json['anime'] as Map) : null,
+        rule: json['rule'] is Map ? Map<String, dynamic>.from(json['rule'] as Map) : null,
       );
 
   @override

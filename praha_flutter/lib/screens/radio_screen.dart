@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../services/app_state.dart';
+import '../services/global_audio.dart';
 import '../services/radio_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -26,7 +27,7 @@ class RadioScreen extends StatefulWidget {
 
 class _RadioScreenState extends State<RadioScreen> {
   final RadioService _service = RadioService();
-  final AudioPlayer _player = AudioPlayer();
+  AudioPlayer get _player => GlobalAudio.instance.player;
   final TextEditingController _search = TextEditingController();
   StreamSubscription<PlayerState>? _stateSub;
   Timer? _debounce;
@@ -64,7 +65,6 @@ class _RadioScreenState extends State<RadioScreen> {
   void dispose() {
     _debounce?.cancel();
     _stateSub?.cancel();
-    _player.dispose();
     _service.dispose();
     _search.dispose();
     super.dispose();
@@ -147,9 +147,13 @@ class _RadioScreenState extends State<RadioScreen> {
     });
     try {
       final url = await _service.resolvePlayableUrl(station);
-      await _player.stop();
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.play(UrlSource(url));
+      await GlobalAudio.instance.playUrl(
+        url,
+        title: station.name,
+        subtitle: station.genre.isEmpty ? 'Radio' : station.genre,
+        artwork: station.logoUrl,
+        live: true,
+      );
       if (!mounted) return;
       context.read<AppState>().addRecentStation(station);
       setState(() => _connecting = false);
@@ -165,7 +169,7 @@ class _RadioScreenState extends State<RadioScreen> {
 
   Future<void> _stop() async {
     try {
-      await _player.stop();
+      await GlobalAudio.instance.stop();
     } catch (_) {
       // Already stopped.
     }

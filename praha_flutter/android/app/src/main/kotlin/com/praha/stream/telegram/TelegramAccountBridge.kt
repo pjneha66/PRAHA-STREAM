@@ -69,6 +69,15 @@ object TelegramAccountBridge {
                     }
                 }
             }
+            "telegramAccountResolve" -> {
+                check(owner == profile && Td.isSignedIn()) { "Sign in to Telegram first." }
+                val chat = args.optString(1).toLongOrNull() ?: error("Invalid Telegram chat.")
+                val message = args.optString(2).toLongOrNull() ?: error("Invalid Telegram message.")
+                val file = runBlocking { withTimeout(15_000) { Td.touchMessage(chat, message) } }
+                check(file > 0) { "This Telegram video is unavailable." }
+                JSONObject().put("uri", TdFileDataSource.uriFor(file, chat, message))
+                    .put("chat", chat.toString()).put("message", message.toString())
+            }
             "telegramAccountPlay" -> {
                 check(owner == profile && Td.isSignedIn()) { "Sign in to Telegram first." }
                 val chat = args.optString(1).toLongOrNull() ?: error("Invalid Telegram chat.")

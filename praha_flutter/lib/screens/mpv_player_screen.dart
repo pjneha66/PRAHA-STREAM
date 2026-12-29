@@ -7,7 +7,10 @@ import 'package:provider/provider.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
 import '../services/mpv_service.dart';
+import '../services/network_tools_service.dart';
 import '../services/playback_tuning.dart';
+import '../services/player_extras.dart';
+import '../services/ui_bridge.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -124,6 +127,8 @@ class _MpvPlayerScreenState extends State<MpvPlayerScreen> {
     }
     try {
       await MpvService.setRate(_speed);
+      await PlaybackTuning.applyToMpv();
+      await PlaybackTuning.applyShaders();
       await MpvService.load(source.url, headers: source.headers, startSeconds: startSeconds);
     } catch (_) {
       _fail('mpv could not load this source.');
@@ -144,6 +149,7 @@ class _MpvPlayerScreenState extends State<MpvPlayerScreen> {
           _initializing = false;
         });
         _scheduleHide();
+        PlaybackTuning.applyRefreshRate();
         return;
       }
       if (state.ended && previous.ended == false) {
@@ -241,6 +247,37 @@ class _MpvPlayerScreenState extends State<MpvPlayerScreen> {
     setState(() => _speed = next);
     await MpvService.setRate(next);
     _showNotice('Speed ${next}x');
+    _pulseControls();
+  }
+
+  Future<void> _openExternalPlayer() async {
+    final source = _source;
+    if (source == null) return;
+    var url = source.url;
+    if (source.headers.isNotEmpty) {
+      final proxied = await NetworkToolsService.proxyStreamUrl(source.url, source.headers);
+      if (proxied.isNotEmpty) url = proxied;
+    }
+    final opened = await UiBridge.openExternalPlayer(url, title: source.mediaTitle ?? '');
+    if (!opened && mounted) _showNotice('No video player is installed.');
+  }
+
+  Future<void> _openMpvMenu() async {
+    _hideTimer?.cancel();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return _MpvExtrasSheet(
+          onSeek: (seconds) {
+            MpvService.seek(timeMs: (seconds * 1000).round());
+            Navigator.of(sheetContext).pop();
+            _pulseControls();
+          },
+        );
+      },
+    );
     _pulseControls();
   }
 
@@ -399,6 +436,22 @@ class _MpvPlayerScreenState extends State<MpvPlayerScreen> {
                           const SizedBox(width: 8),
                         ],
                         GlassIconButton(
+                          icon: Icons.tune_rounded,
+                          size: 40,
+                          iconSize: 19,
+                          tooltip: 'Tracks, chapters & sync',
+                          onTap: _openMpvMenu,
+                        ),
+                        const SizedBox(width: 8),
+                        GlassIconButton(
+                          icon: Icons.open_in_new_rounded,
+                          size: 40,
+                          iconSize: 19,
+                          tooltip: 'Open in another player',
+                          onTap: _openExternalPlayer,
+                        ),
+                        const SizedBox(width: 8),
+                        GlassIconButton(
                           icon: Icons.video_settings_rounded,
                           size: 40,
                           iconSize: 19,
@@ -487,6 +540,191 @@ class _MpvPlayerScreenState extends State<MpvPlayerScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// mpv tracks, chapters, audio/subtitle sync and subtitle style sheet.
+class _MpvExtrasSheet extends StatefulWidget {
+  const _MpvExtrasSheet({required this.onSeek});
+  final ValueChanged<double> onSeek;
+
+  @override
+  State<_MpvExtrasSheet> createState() => _MpvExtrasSheetState();
+}
+
+class _MpvExtrasSheetState extends State<_MpvExtrasSheet> {
+  bool _loading = true;
+  final List<({String id, String label, bool selected})> _audio = [];
+  final List<({String id, String label, bool selected})> _subs = [];
+  final List<({String title, double time})> _chapters = [];
+  double _audioDelay = 0;
+  double _subDelay = 0;
+  int _subFontSize = 46;
+  bool _subBold = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<int> _count(String property) async => int.tryParse((await MpvService.getProperty(property)) ?? '') ?? 0;
+
+  Future<void> _load() async {
+    try {
+      final tracks = await _count('track-list/count');
+      for (var i = 0; i < tracks; i++) {
+        final type = await MpvService.getProperty('track-list/$i/type');
+        if (type != 'audio' && type != 'sub') continue;
+        final id = await MpvService.getProperty('track-list/$i/id') ?? '${i + 1}';
+        final title = await MpvService.getProperty('track-list/$i/title') ?? '';
+        final lang = await MpvService.getProperty('track-list/$i/lang') ?? '';
+        final codec = await MpvService.getProperty('track-list/$i/codec') ?? '';
+        final selected = (await MpvService.getProperty('track-list/$i/selected')) == 'yes';
+        final label = [if (title.isNotEmpty) title else (lang.isNotEmpty ? lang : 'Track $id'), if (lang.isNotEmpty && title.isNotEmpty) lang, if (codec.isNotEmpty) codec.toUpperCase()].where((p) => p.isNotEmpty).join(' · ');
+        final entry = (id: id, label: label, selected: selected);
+        if (type == 'audio') {
+          _audio.add(entry);
+        } else {
+          _subs.add(entry);
+        }
+      }
+      final chapters = await _count('chapter-list/count');
+      for (var i = 0; i < chapters; i++) {
+        final title = await MpvService.getProperty('chapter-list/$i/title') ?? 'Chapter ${i + 1}';
+        final time = double.tryParse(await MpvService.getProperty('chapter-list/$i/time') ?? '') ?? 0;
+        _chapters.add((title: title, time: time));
+      }
+      _audioDelay = double.tryParse(await MpvService.getProperty('audio-delay') ?? '') ?? 0;
+      _subDelay = double.tryParse(await MpvService.getProperty('sub-delay') ?? '') ?? 0;
+      _subFontSize = int.tryParse(await MpvService.getProperty('sub-font-size') ?? '') ?? 46;
+      _subBold = (await MpvService.getProperty('sub-bold')) == 'yes';
+    } catch (_) {
+      // Properties unavailable; show what loaded.
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _applyStyle() async {
+    final props = subtitleStyleProperties(SubtitleStyle(fontSize: _subFontSize.toDouble(), bold: _subBold, overrideAss: true));
+    for (final entry in props.entries) {
+      await MpvService.setProperty(entry.key, entry.value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        decoration: BoxDecoration(color: colors.surfaceHigh, borderRadius: BorderRadius.circular(26), border: Border.all(color: colors.lineStrong)),
+        child: _loading
+            ? const SizedBox(height: 120, child: Center(child: CircularProgressIndicator(strokeWidth: 2.2)))
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('mpv tracks & sync', style: context.texts.titleMedium),
+                    if (_audio.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text('Audio track', style: context.texts.labelMedium),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (final track in _audio)
+                          AuroraChip(
+                            label: track.label,
+                            selected: track.selected,
+                            onTap: () async {
+                              await MpvService.setProperty('aid', track.id);
+                              setState(() {
+                                for (var i = 0; i < _audio.length; i++) {
+                                  final t = _audio[i];
+                                  _audio[i] = (id: t.id, label: t.label, selected: t.id == track.id);
+                                }
+                              });
+                            },
+                          ),
+                      ]),
+                    ],
+                    if (_subs.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text('Subtitle track', style: context.texts.labelMedium),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        AuroraChip(label: 'Off', selected: _subs.every((s) => !s.selected), onTap: () async {
+                          await MpvService.setProperty('sid', 'no');
+                          setState(() { for (var i = 0; i < _subs.length; i++) { final t = _subs[i]; _subs[i] = (id: t.id, label: t.label, selected: false); } });
+                        }),
+                        for (final track in _subs)
+                          AuroraChip(
+                            label: track.label,
+                            selected: track.selected,
+                            onTap: () async {
+                              await MpvService.setProperty('sid', track.id);
+                              setState(() { for (var i = 0; i < _subs.length; i++) { final t = _subs[i]; _subs[i] = (id: t.id, label: t.label, selected: t.id == track.id); } });
+                            },
+                          ),
+                      ]),
+                    ],
+                    if (_chapters.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text('Chapters', style: context.texts.labelMedium),
+                      const SizedBox(height: 4),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 150),
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final chapter in _chapters)
+                              ListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                title: Text(chapter.title, style: context.texts.bodySmall?.copyWith(fontSize: 12)),
+                                trailing: Text('${chapter.time.floor() ~/ 60}:${(chapter.time.floor() % 60).toString().padLeft(2, '0')}', style: context.texts.labelSmall?.copyWith(color: colors.muted)),
+                                onTap: () => widget.onSeek(chapter.time),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Text('Audio delay · ${(_audioDelay * 1000).round()} ms', style: context.texts.labelMedium),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      AuroraChip(label: '−0.1', onTap: () async { _audioDelay = double.parse((_audioDelay - 0.1).toStringAsFixed(2)); await MpvService.setProperty('audio-delay', '$_audioDelay'); setState(() {}); }),
+                      const SizedBox(width: 6),
+                      AuroraChip(label: '+0.1', onTap: () async { _audioDelay = double.parse((_audioDelay + 0.1).toStringAsFixed(2)); await MpvService.setProperty('audio-delay', '$_audioDelay'); setState(() {}); }),
+                      const SizedBox(width: 10),
+                      AuroraChip(label: 'Reset', onTap: () async { _audioDelay = 0; await MpvService.setProperty('audio-delay', '0'); setState(() {}); }),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text('Subtitle delay · ${(_subDelay * 1000).round()} ms', style: context.texts.labelMedium),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      AuroraChip(label: '−0.1', onTap: () async { _subDelay = double.parse((_subDelay - 0.1).toStringAsFixed(2)); await MpvService.setProperty('sub-delay', '$_subDelay'); setState(() {}); }),
+                      const SizedBox(width: 6),
+                      AuroraChip(label: '+0.1', onTap: () async { _subDelay = double.parse((_subDelay + 0.1).toStringAsFixed(2)); await MpvService.setProperty('sub-delay', '$_subDelay'); setState(() {}); }),
+                      const SizedBox(width: 10),
+                      AuroraChip(label: 'Reset', onTap: () async { _subDelay = 0; await MpvService.setProperty('sub-delay', '0'); setState(() {}); }),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text('Subtitle style', style: context.texts.labelMedium),
+                    const SizedBox(height: 4),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      AuroraChip(label: 'A−', onTap: () async { _subFontSize = (_subFontSize - 2).clamp(20, 96); await _applyStyle(); setState(() {}); }),
+                      AuroraChip(label: 'A+', onTap: () async { _subFontSize = (_subFontSize + 2).clamp(20, 96); await _applyStyle(); setState(() {}); }),
+                      AuroraChip(label: 'Bold', selected: _subBold, onTap: () async { _subBold = !_subBold; await _applyStyle(); setState(() {}); }),
+                    ]),
+                  ],
+                ),
+              ),
       ),
     );
   }

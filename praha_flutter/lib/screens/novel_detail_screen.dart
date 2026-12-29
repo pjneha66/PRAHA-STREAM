@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/novel_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
+import '../widgets/paragraph_reader.dart';
 import '../widgets/pressable.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/shimmer.dart';
@@ -311,7 +312,6 @@ class NovelReaderScreen extends StatefulWidget {
 
 class _NovelReaderScreenState extends State<NovelReaderScreen> {
   final NovelService _service = NovelService();
-  final ScrollController _scroll = ScrollController();
 
   late int _index;
   List<NovelBlock> _blocks = const [];
@@ -332,7 +332,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
   @override
   void dispose() {
     _service.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -361,7 +360,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
         _loading = false;
         if (blocks.isEmpty) _error = 'This chapter came back empty.';
       });
-      if (_scroll.hasClients) _scroll.jumpTo(0);
       final chapter = widget.chapters[clamped];
       await _service.recordRecent(NovelRecent(
         pluginUrl: widget.plugin.url,
@@ -468,30 +466,15 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
         ),
       );
     }
-    return ListView.builder(
-      controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(22, 8, 22, 36),
-      itemCount: _blocks.length,
-      itemBuilder: (context, index) {
-        final block = _blocks[index];
-        if (block.level > 0) {
-          final size = _fontSize + (block.level == 1 ? 7 : block.level == 2 ? 4 : 2);
-          return Padding(
-            padding: const EdgeInsets.only(top: 18, bottom: 8),
-            child: Text(
-              block.text,
-              style: context.texts.titleLarge?.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w800),
-            ),
-          );
-        }
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Text(
-            block.text,
-            style: context.texts.bodyLarge?.copyWith(fontSize: _fontSize, height: 1.62, color: colors.text.withValues(alpha: 0.92)),
-          ),
-        );
-      },
+    final chapter = widget.chapters.isEmpty ? null : widget.chapters[_index];
+    return ParagraphReaderView(
+      key: ValueKey('plugin:${chapter?.path ?? _index}'),
+      novelKey: widget.book.path,
+      chapterKey: chapter?.path ?? '$_index',
+      paragraphs: [for (final block in _blocks) block.text],
+      levels: [for (final block in _blocks) block.level],
+      fontSize: _fontSize,
+      dense: true,
     );
   }
 }

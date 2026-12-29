@@ -181,6 +181,20 @@ object MpvEngine {
         }
     }
 
+    /** Reads one mpv property synchronously through the engine thread. */
+    fun getProperty(name: String): String? {
+        val future = java.util.concurrent.CompletableFuture<String?>()
+        post {
+            val mpv = player
+            future.complete(runCatching { mpv?.getString(name) }.getOrNull())
+        }
+        return try {
+            future.get(900, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun command(vararg args: String) {
         post {
             val mpv = player ?: return@post

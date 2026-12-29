@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/media_item.dart';
 import '../navigation.dart';
+import '../services/intro_service.dart';
 import '../services/player_extras.dart';
 import '../services/youtube_engine.dart';
 import '../theme/praha_theme.dart';
@@ -624,6 +625,42 @@ class _FlowDetailScreenState extends State<FlowDetailScreen> {
         }
       }
     }
+    final heat = <({double percent, double value})>[];
+    final heatRaw = detail['heat'];
+    if (heatRaw is Map && heatRaw['markers'] is List) {
+      final durationMs = (heatRaw['durationMs'] as num?)?.toDouble() ?? 0;
+      if (durationMs > 0) {
+        for (final marker in heatRaw['markers'] as List) {
+          if (marker is! Map) continue;
+          final startMs = (marker['startMs'] as num?)?.toDouble();
+          final intensity = (marker['intensity'] as num?)?.toDouble();
+          if (startMs == null || intensity == null) continue;
+          heat.add((percent: (startMs / durationMs * 100).clamp(0.0, 100.0), value: intensity.clamp(0.0, 1.0)));
+        }
+      }
+    }
+    final sponsors = <IntroSegment>[];
+    if (_extras['sponsors'] is List) {
+      for (final entry in _extras['sponsors'] as List) {
+        if (entry is! Map) continue;
+        final start = (entry['start'] as num?)?.toDouble();
+        final end = (entry['end'] as num?)?.toDouble();
+        if (start == null || end == null || end <= start) continue;
+        sponsors.add(IntroSegment(start: start, end: end, label: 'Skip ${entry['category'] ?? 'sponsor'}'));
+      }
+    }
+    final lyrics = <({double ms, String text})>[];
+    final lyricLines = _lyrics?['lines'];
+    if (lyricLines is List) {
+      for (final entry in lyricLines) {
+        if (entry is! Map) continue;
+        final time = (entry['time'] as num?)?.toDouble();
+        final text = '${entry['text'] ?? ''}'.trim();
+        if (time == null || text.isEmpty) continue;
+        lyrics.add((ms: time * 1000, text: text));
+      }
+      lyrics.sort((a, b) => a.ms.compareTo(b.ms));
+    }
     Navigator.of(context).push(prahaRoute(PlayerScreen(
       queue: [
         PlaybackSource(
@@ -633,6 +670,9 @@ class _FlowDetailScreenState extends State<FlowDetailScreen> {
           sourceName: 'YouTube · Flow',
           media: media,
           chapters: chapters,
+          heat: heat,
+          sponsors: sponsors,
+          lyrics: lyrics,
           headers: const {'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36'},
         ),
       ],
@@ -724,6 +764,7 @@ class _FlowDetailScreenState extends State<FlowDetailScreen> {
                           if ('${detail['views'] ?? ''}'.isNotEmpty) MetaTag(label: '${detail['views']}'),
                           if ('${detail['published'] ?? ''}'.isNotEmpty) MetaTag(label: '${detail['published']}'),
                           if ('${detail['likes'] ?? ''}'.isNotEmpty) MetaTag(label: '👍 ${detail['likes']}'),
+                          if (_mostReplayed(detail) != null) MetaTag(label: 'Most replayed · ${_fmtSeconds(((detail['heat'] as Map)['markers'] as List).reduce((a, b) => (a['intensity'] ?? 0) >= (b['intensity'] ?? 0) ? a : b)['startMs'] ~/ 1000)}'),
                           if (_extras['dislikes'] is Map && _extras['dislikes']['dislikes'] != null)
                             MetaTag(label: '👎 ${_extras['dislikes']['dislikes']}'),
                         ],
@@ -879,6 +920,23 @@ class _FlowDetailScreenState extends State<FlowDetailScreen> {
                   ),
       ),
     );
+  }
+
+  Map<String, dynamic>? _mostReplayed(Map<String, dynamic> detail) {
+    final heat = detail['heat'];
+    if (heat is! Map || heat['markers'] is! List) return null;
+    final markers = (heat['markers'] as List).whereType<Map>().toList();
+    if (markers.isEmpty) return null;
+    var best = markers.first;
+    var peak = (best['intensity'] as num?)?.toDouble() ?? 0;
+    for (final marker in markers) {
+      final value = (marker['intensity'] as num?)?.toDouble() ?? 0;
+      if (value > peak) {
+        peak = value;
+        best = marker;
+      }
+    }
+    return peak >= 0.05 ? Map<String, dynamic>.from(best) : null;
   }
 
   String _fmtSeconds(int total) {

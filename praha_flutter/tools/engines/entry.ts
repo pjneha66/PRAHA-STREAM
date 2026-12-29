@@ -22,6 +22,106 @@ import {
 import { createScraperAdapter, composeScraperScript } from '../../../services/scraperAdapter';
 import { createVegaRuntime } from '../../../services/vegaRuntime';
 import { assertPublicHttpUrl } from '../../../services/pluginNetwork';
+import { pluginFetch } from '../../../services/pluginTransport';
+import {
+  ruleScraperBrowse,
+  ruleScraperCatalogs,
+  ruleScraperSearch,
+  ruleScraperStreamsFor,
+  openRuleTitle,
+} from '../../../services/ruleScraper';
+import {
+  DEFAULT_ECOSYSTEM_REPOS,
+  installEcosystemExtensions,
+  listEcosystemExtensions,
+  removeEcosystemExtension,
+  setEcosystemEnabled,
+  type EcosystemExtension,
+} from '../../../services/ecosystems/store';
+import {
+  SORA_CATALOGS,
+  installSoraModule,
+  parseSoraManifest,
+  parseSoraRepo,
+  saveSoraSetting,
+  soraCatalogPage,
+  soraChapters,
+  soraDetail,
+  soraEpisodes,
+  soraModuleKind,
+  soraNovelText,
+  soraPages,
+  soraSearch,
+  soraSettingsSchema,
+  soraStreams,
+  validateSora,
+} from '../../../services/ecosystems/sora';
+import {
+  installSkyStreamPackage,
+  parseSkyStreamRepo,
+  skyStreamHome,
+  skyStreamSearch,
+  skyStreamStreams,
+  unpackSkyArchive,
+  validateSkyStream,
+} from '../../../services/ecosystems/skystream';
+import {
+  installZangetsuEntries,
+  parseZangetsuRepo,
+  validateZangetsu,
+  zangetsuDetail,
+  zangetsuEpisodes,
+  zangetsuHomeRows,
+  zangetsuSearch,
+  zangetsuStreams,
+} from '../../../services/ecosystems/zangetsu';
+import {
+  anymexCatalog,
+  anymexChapters,
+  anymexDetail,
+  anymexEpisodes,
+  anymexPages,
+  anymexSearch,
+  anymexStreams,
+  inspectAnymex,
+  installAnymexEntries,
+  parseAnymexRepo,
+} from '../../../services/ecosystems/anymex';
+import { fetchEcosystemScript } from '../../../services/ecosystems/scripts';
+import { findEcosystemStreams } from '../../../services/ecosystems/streams';
+import {
+  ecoMangaCatalog,
+  ecoMangaChapters,
+  ecoMangaDetail,
+  ecoMangaPages,
+  ecoNovelChapters,
+  ecoNovelSearch,
+  ecoNovelText,
+  installedReadingExtensions,
+} from '../../../services/ecosystems/reading';
+import {
+  COMIC_BOOK_SITES,
+  comicBookSiteUrl,
+  isComicDownloadSite,
+  listingOpensInBrowser,
+  loadComicBookSite,
+  loadPublicationFiles,
+} from '../../../services/comicBookSites';
+import { BookracyService } from '../../../services/bookracyService';
+import { imdxService } from '../../../services/imdxService';
+import { loadReadingCatalog } from '../../../services/readingCatalogs';
+import {
+  NOVEL_SOURCES,
+  loadNovelChapters as loadBuiltinNovelChapters,
+  loadNovelText as loadBuiltinNovelText,
+  searchNovels as searchBuiltinNovels,
+} from '../../../services/novelService';
+import {
+  anikuraIds,
+  anikuraService,
+  animeService,
+  seasonsFromEpisodes,
+} from '../../../services/animeService';
 import axiosShim from './shims/axios';
 
 const g: any = globalThis;
@@ -356,3 +456,288 @@ g.__PRAHA_ENGINES.pluginRun = async (plugin: any, query: any, entry?: string, ar
     return { ok: false, error: String((error && error.message) || error), streams: [], raw: [] };
   }
 };
+
+// ── Rule scrapers: JSON-rule sources (Hikari's UniversalScraper rules) ───────
+// The same module the Extensions tab uses: catalogs, browse, search and the
+// title -> streams flow, with the config handed in from Dart's store.
+
+g.__PRAHA_ENGINES.ruleCatalogs = (config: any) => ruleScraperCatalogs(config);
+g.__PRAHA_ENGINES.ruleBrowse = (config: any, catalogId: string, page?: number) =>
+  ruleScraperBrowse(config, String(catalogId || ''), Number(page) || 1);
+g.__PRAHA_ENGINES.ruleSearch = (config: any, query: string, page?: number) =>
+  ruleScraperSearch(config, String(query || ''), Number(page) || 1);
+g.__PRAHA_ENGINES.ruleOpen = (config: any, media: any) => openRuleTitle(config, media);
+g.__PRAHA_ENGINES.ruleStreams = (title: any, season?: number, episode?: number) =>
+  ruleScraperStreamsFor(title, season, episode);
+
+// ── Extension ecosystems: Sora, SkyStream, Zangetsu and AnymeX ──────────────
+
+async function ecoFetchText(url: string): Promise<string> {
+  const answer = await pluginFetch(url, { timeout: 20000 });
+  if (answer.status === 0) throw new Error(answer.error || `Could not download ${url}.`);
+  if (answer.status < 200 || answer.status >= 300) {
+    throw new Error(`The server answered ${answer.status}: ${url}`);
+  }
+  return answer.text;
+}
+
+/** The infos the panel lists: each entry keeps the repo record install needs. */
+function ecoListings(parsed: any[], kind: 'sora-manifest' | 'skystream' | 'zangetsu' | 'anymex'): any[] {
+  return parsed.map((entry) => {
+    if (kind === 'skystream') {
+      return { key: `skystream:${entry.id}`, name: entry.name, description: entry.description || 'SkyStream plugin', entry };
+    }
+    if (kind === 'sora-manifest') {
+      return { key: `sora-manifest:${entry.manifestUrl}`, name: entry.name, description: entry.description, entry };
+    }
+    if (kind === 'zangetsu') {
+      return {
+        key: `zangetsu:${entry.id}`,
+        name: entry.name,
+        description: entry.type ? `${entry.type}${entry.lang ? ` · ${entry.lang}` : ''}` : 'Zangetsu provider',
+        entry,
+      };
+    }
+    return {
+      key: `anymex${entry.isManga ? 'm' : ''}:${entry.id}`,
+      name: entry.name,
+      description: `${entry.isManga ? 'Manga' : 'Anime'}${entry.lang ? ` · ${entry.lang}` : ''}`,
+      entry,
+    };
+  });
+}
+
+g.__PRAHA_ENGINES.ecoDefaults = () => DEFAULT_ECOSYSTEM_REPOS;
+g.__PRAHA_ENGINES.ecoList = () => listEcosystemExtensions();
+g.__PRAHA_ENGINES.ecoSetEnabled = (key: string, enabled: boolean) =>
+  setEcosystemEnabled(String(key || ''), Boolean(enabled));
+g.__PRAHA_ENGINES.ecoRemove = (key: string) => removeEcosystemExtension(String(key || ''));
+
+g.__PRAHA_ENGINES.ecoLoadRepo = async (rawUrl: string) => {
+  const url = String(rawUrl || '').trim();
+  const text = await ecoFetchText(url);
+  // Each ecosystem's own parser; whatever it lists becomes install cards.
+  if (url.includes('skystream') || url.endsWith('repo.json')) {
+    try {
+      const entries = parseSkyStreamRepo(text, url);
+      return { ecosystem: 'skystream', listings: ecoListings(entries as any[], 'skystream') };
+    } catch (_) {
+      // Not a SkyStream repo: try the others.
+    }
+  }
+  try {
+    const entries = parseSoraRepo(text, url);
+    return { ecosystem: 'sora', listings: ecoListings(entries as any[], 'sora-manifest') };
+  } catch (_) {
+    // Not a Sora repo.
+  }
+  try {
+    const entries = parseZangetsuRepo(text, url);
+    return { ecosystem: 'zangetsu', listings: ecoListings(entries as any[], 'zangetsu') };
+  } catch (_) {
+    // Not a Zangetsu repo.
+  }
+  const entries = parseAnymexRepo(text, url);
+  return { ecosystem: 'anymex', listings: ecoListings(entries as any[], 'anymex') };
+};
+
+g.__PRAHA_ENGINES.ecoInstall = async (ecosystem: string, repoUrl: string, entry: any) => {
+  try {
+    if (ecosystem === 'skystream') {
+      const answer = await pluginFetch(entry.url, { timeout: 30000 });
+      if (answer.status !== 200) throw new Error(`Could not download the .sky package (${answer.status}).`);
+      // A binary answer is one char per byte (latin-1), so the archive's bytes
+      // are recovered exactly as sent.
+      const latin = String(answer.text || '');
+      const bytes = new Uint8Array(latin.length);
+      for (let i = 0; i < latin.length; i++) bytes[i] = latin.charCodeAt(i) & 0xff;
+      const unpacked = await unpackSkyArchive(bytes);
+      const entries = installSkyStreamPackage(unpacked.manifest, entry.url, repoUrl, false);
+      const [installedEntry] = entries;
+      const check = await validateSkyStream(installedEntry);
+      if (!check.ok) throw new Error(`Not a valid SkyStream extension: ${check.error}`);
+      installEcosystemExtensions(entries);
+      return { ok: true, entries };
+    }
+    if (ecosystem === 'sora') {
+      const manifestText = await ecoFetchText(entry.manifestUrl);
+      const manifest = parseSoraManifest(manifestText);
+      const kind = soraModuleKind(manifest.type);
+      if (!kind) throw new Error(`"${manifest.sourceName}" is not a Sora module (type "${manifest.type}")`);
+      const extension = installSoraModule(
+        { ...manifest, nsfw: manifest.nsfw || entry.nsfw },
+        manifest.scriptUrl,
+        entry.manifestUrl,
+        false,
+      );
+      const check = await validateSora(extension, kind);
+      if (!check.ok) throw new Error(`Not a valid Sora module: ${check.error}`);
+      installEcosystemExtensions([extension]);
+      return { ok: true, entries: [extension] };
+    }
+    if (ecosystem === 'zangetsu') {
+      const [installedEntry] = installZangetsuEntries([entry], repoUrl, false);
+      const check = await validateZangetsu(installedEntry);
+      if (!check.ok) throw new Error(`Not a valid Zangetsu provider: ${check.error}`);
+      installEcosystemExtensions([installedEntry]);
+      return { ok: true, entries: [installedEntry] };
+    }
+    const script = await fetchEcosystemScript(entry.url);
+    if (!script.includes('DefaultExtension') || !script.includes('MProvider')) {
+      throw new Error('This extension is Dart-only and needs the Mangayomi app — PRAHA runs JavaScript Anymex modules only.');
+    }
+    const [installedEntry] = installAnymexEntries([entry], repoUrl, false);
+    const probe = await inspectAnymex(installedEntry);
+    if (!probe.ok) throw new Error(`Not a valid AnymeX extension: ${probe.error}`);
+    installEcosystemExtensions([installedEntry]);
+    return { ok: true, entries: [installedEntry] };
+  } catch (error: any) {
+    return { ok: false, error: String((error && error.message) || error) };
+  }
+};
+
+g.__PRAHA_ENGINES.ecoBrowseRows = async (extension: EcosystemExtension) => {
+  if (extension.ecosystem === 'zangetsu') return zangetsuHomeRows(extension);
+  if (extension.ecosystem === 'skystream') return skyStreamHome(extension);
+  if (extension.ecosystem === 'sora') {
+    // A Sora module has no browse endpoint: page 1 of each seeded row.
+    const catalogs = extension.kind === 'series' ? ['browse', 'popular', 'series'] : ['browse', 'movies'];
+    const pages = await Promise.all(catalogs.map(async (catalogId) => ({
+      title: catalogId === 'browse' ? 'Browse' : catalogId === 'popular' ? 'Popular' : catalogId === 'series' ? 'Series' : 'Movies',
+      items: await soraCatalogPage(extension, catalogId, 1),
+    })));
+    return pages.filter((row) => row.items.length);
+  }
+  const popular = await anymexCatalog(extension, 'popular');
+  const latest = await anymexCatalog(extension, 'latest');
+  return [
+    { title: 'Popular', items: popular },
+    { title: 'Latest', items: latest },
+  ].filter((row) => row.items.length);
+};
+
+g.__PRAHA_ENGINES.ecoSearch = async (extension: EcosystemExtension, query: string, page?: number) => {
+  const term = String(query || '').trim();
+  if (!term) return [];
+  if (extension.ecosystem === 'sora') return soraSearch(extension, term, Number(page) || 1);
+  if (extension.ecosystem === 'skystream') return skyStreamSearch(extension, term);
+  if (extension.ecosystem === 'zangetsu') return zangetsuSearch(extension, term, Number(page) || 1);
+  return anymexSearch(extension, term, Number(page) || 1);
+};
+
+g.__PRAHA_ENGINES.ecoStreams = (extension: EcosystemExtension, query: any) =>
+  findEcosystemStreams(extension, query || {});
+
+g.__PRAHA_ENGINES.ecoEpisodes = (extension: EcosystemExtension, ownId: string) => {
+  const id = String(ownId || '');
+  if (extension.ecosystem === 'sora') return soraEpisodes(extension, id);
+  if (extension.ecosystem === 'zangetsu') return zangetsuEpisodes(extension, id);
+  if (extension.ecosystem === 'anymex') return anymexEpisodes(extension, id);
+  return Promise.resolve([]);
+};
+
+g.__PRAHA_ENGINES.ecoDetail = (extension: EcosystemExtension, ownId: string, known?: any) => {
+  const id = String(ownId || '');
+  if (extension.ecosystem === 'sora') return soraDetail(extension, id, known);
+  if (extension.ecosystem === 'zangetsu') return zangetsuDetail(extension, id, known);
+  if (extension.ecosystem === 'anymex') return anymexDetail(extension, id, known);
+  return Promise.resolve(known ?? null);
+};
+
+g.__PRAHA_ENGINES.ecoStreamsByEpisode = (extension: EcosystemExtension, episodeId: string) => {
+  const id = String(episodeId || '');
+  if (extension.ecosystem === 'sora') return soraStreams(extension, id);
+  if (extension.ecosystem === 'skystream') return skyStreamStreams(extension, id, null, null);
+  if (extension.ecosystem === 'zangetsu') return zangetsuStreams(extension, id);
+  return anymexStreams(extension, id);
+};
+
+g.__PRAHA_ENGINES.ecoSettingsSchema = (extension: EcosystemExtension) => soraSettingsSchema(extension);
+g.__PRAHA_ENGINES.ecoSaveSetting = (extension: EcosystemExtension, field: any, value: any) =>
+  saveSoraSetting(extension, field, value);
+
+// Reading facades (manga and novel ecosystems)
+g.__PRAHA_ENGINES.ecoReadingList = (kind: 'manga' | 'novel', mode?: string) =>
+  installedReadingExtensions(kind, mode as any);
+g.__PRAHA_ENGINES.ecoMangaCatalog = (extension: EcosystemExtension, query: string, page?: number) =>
+  ecoMangaCatalog(extension, String(query || ''), Number(page) || 1);
+g.__PRAHA_ENGINES.ecoMangaDetail = (extension: EcosystemExtension, item: any) => ecoMangaDetail(extension, item);
+g.__PRAHA_ENGINES.ecoMangaChapters = (extension: EcosystemExtension, item: any) => ecoMangaChapters(extension, item);
+g.__PRAHA_ENGINES.ecoMangaPages = (extension: EcosystemExtension, item: any, chapter: any) =>
+  ecoMangaPages(extension, item, chapter);
+g.__PRAHA_ENGINES.ecoNovelSearch = (extension: EcosystemExtension, query: string, page?: number) =>
+  ecoNovelSearch(extension, String(query || ''), Number(page) || 1);
+g.__PRAHA_ENGINES.ecoNovelChapters = (extension: EcosystemExtension, ownId: string) =>
+  ecoNovelChapters(extension, String(ownId || ''));
+g.__PRAHA_ENGINES.ecoNovelText = (extension: EcosystemExtension, chapterId: string) =>
+  ecoNovelText(extension, String(chapterId || ''));
+
+// Direct manga chapter calls some screens need (Sora/AnymeX by extension)
+g.__PRAHA_ENGINES.ecoRawChapters = (extension: EcosystemExtension, ownId: string) =>
+  extension.ecosystem === 'anymex' ? anymexChapters(extension, String(ownId || '')) : soraChapters(extension, String(ownId || ''));
+g.__PRAHA_ENGINES.ecoRawPages = (extension: EcosystemExtension, ownId: string, chapterId: string) =>
+  extension.ecosystem === 'anymex' ? anymexPages(extension, String(ownId || ''), String(chapterId || '')) : soraPages(extension, String(chapterId || ''));
+g.__PRAHA_ENGINES.ecoNovelRawText = (extension: EcosystemExtension, chapterId: string) =>
+  soraNovelText(extension, String(chapterId || ''));
+
+// ── Book sites (Anna's Archive, WeLib, Z-Library, OceanofPDF, Comics-All, GetComics)
+g.__PRAHA_ENGINES.bookSites = () => Object.fromEntries(
+  Object.entries(COMIC_BOOK_SITES).map(([id, site]) => [id, {
+    id,
+    label: site.label,
+    origin: site.origin,
+    browser: listingOpensInBrowser(id as any),
+    download: isComicDownloadSite(id as any),
+  }]),
+);
+g.__PRAHA_ENGINES.bookSiteUrl = (source: any, query: string, language?: string, page?: number, books?: boolean) =>
+  comicBookSiteUrl(source, String(query || ''), (language || 'all') as any, Number(page) || 1, Boolean(books));
+g.__PRAHA_ENGINES.bookSiteSearch = (source: any, query: string, language?: string, page?: number, books?: boolean) =>
+  loadComicBookSite(source, String(query || ''), (language || 'all') as any, Number(page) || 1, Boolean(books));
+g.__PRAHA_ENGINES.bookSiteFiles = (source: any, url: string) => loadPublicationFiles(source, String(url || ''));
+
+// ── Bookracy (the third Books source beside Open Library and archive.org) ────
+g.__PRAHA_ENGINES.bookracySearch = (query: string, page?: number, limit?: number, lang?: string) =>
+  BookracyService.search(String(query || ''), Number(page) || 1, Number(limit) || 24, lang || 'en');
+g.__PRAHA_ENGINES.bookracyFeatured = (lang?: string) => BookracyService.featuredCategories(lang || 'en');
+
+// ── IMDx / Tiffara metadata (optional, additive to TMDB) ─────────────────────
+g.__PRAHA_ENGINES.imdxSearch = (query: string, settings?: any) =>
+  imdxService.search(String(query || ''), settings || {});
+g.__PRAHA_ENGINES.imdxList = (settings?: any, types?: string[], sortBy?: string) =>
+  imdxService.list(settings || {}, Array.isArray(types) && types.length ? (types as any) : ['MOVIE', 'TV_SERIES'], sortBy || 'SORT_BY_POPULARITY');
+g.__PRAHA_ENGINES.imdxVerify = (settings?: any) => imdxService.verify(settings || {});
+g.__PRAHA_ENGINES.imdxEnrich = (media: any, settings?: any) => imdxService.enrich(media, settings || {});
+g.__PRAHA_ENGINES.imdxTitle = (imdbId: string, settings?: any) => imdxService.getTitle(String(imdbId || ''), settings || {});
+g.__PRAHA_ENGINES.imdxSeasons = (imdbId: string, settings?: any) => imdxService.getSeasons(String(imdbId || ''), settings || {});
+g.__PRAHA_ENGINES.imdxEpisodes = (imdbId: string, settings?: any) => imdxService.getEpisodes(String(imdbId || ''), settings || {});
+
+// ── Reading source directories (Kotatsu / LNReader / IReader indexes) ────────
+g.__PRAHA_ENGINES.readingCatalog = (repository: 'kotatsu' | 'lnreader' | 'ireader') =>
+  loadReadingCatalog(repository);
+
+// ── Anime: AniCore catalogue and Anikura episode discussion ──────────────────
+g.__PRAHA_ENGINES.animeBrowse = (options: any) => animeService.browse(options || {});
+g.__PRAHA_ENGINES.animeDetail = (slug: string) => animeService.getAnime(String(slug || ''));
+g.__PRAHA_ENGINES.animeEpisodes = (slug: string, pages?: number) =>
+  animeService.getEpisodes(String(slug || ''), Number(pages) || 3);
+g.__PRAHA_ENGINES.animeCharacters = (slug: string, limit?: number) =>
+  animeService.getCharacters(String(slug || ''), Number(limit) || 10);
+g.__PRAHA_ENGINES.animeRecommendations = (slug: string, limit?: number) =>
+  animeService.getRecommendations(String(slug || ''), Number(limit) || 12);
+g.__PRAHA_ENGINES.animeEnrich = (item: any) => animeService.enrich(item);
+g.__PRAHA_ENGINES.animeFind = (item: any) => animeService.findForMedia(item);
+g.__PRAHA_ENGINES.animeSeasons = (slug: string, episodes: any) =>
+  seasonsFromEpisodes(String(slug || ''), Array.isArray(episodes) ? episodes : []);
+g.__PRAHA_ENGINES.anikuraIds = (item: any) => anikuraIds(item);
+g.__PRAHA_ENGINES.anikuraCatalog = (ids: any) => anikuraService.getCatalog(ids || {});
+g.__PRAHA_ENGINES.anikuraComments = (ids: any, episode: number, options?: any) =>
+  anikuraService.getComments(ids || {}, Number(episode) || 1, options || {});
+
+// ── Built-in novel readers (ReadNovelFull, The Wandering Inn, Standard Ebooks, Novgo)
+g.__PRAHA_ENGINES.novelBuiltins = () => NOVEL_SOURCES;
+g.__PRAHA_ENGINES.novelBuiltinSearch = (source: string, query: string, page?: number) =>
+  searchBuiltinNovels(source as any, String(query || ''), Number(page) || 1);
+g.__PRAHA_ENGINES.novelBuiltinChapters = (novel: any, page?: number) =>
+  loadBuiltinNovelChapters(novel, Number(page) || 1);
+g.__PRAHA_ENGINES.novelBuiltinText = (chapter: any) => loadBuiltinNovelText(chapter);

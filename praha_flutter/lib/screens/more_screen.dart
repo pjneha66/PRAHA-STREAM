@@ -5,6 +5,10 @@ import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import 'anime_screen.dart';
 import 'archive_reading_screen.dart';
+import 'book_sites_screen.dart';
+import 'eco_explorer_screen.dart';
+import 'eco_manga_screen.dart';
+import 'ecosystems_screen.dart';
 import 'audiobooks_screen.dart';
 import 'books_screen.dart';
 import 'comics_screen.dart';
@@ -25,6 +29,7 @@ import 'nuvio_screen.dart';
 import 'profiles_screen.dart';
 import 'reading_list_screen.dart';
 import 'radio_screen.dart';
+import 'rule_scraper_screen.dart';
 import 'settings_screen.dart';
 import 'telegram_screen.dart';
 import 'shorts_screen.dart';
@@ -64,7 +69,9 @@ class MoreScreen extends StatelessWidget {
       _MoreEntry('More comics', 'Sanka · WEBTOON · WeebCentral · MangaDex', Icons.local_library_rounded, (_) => const ExtraReadingScreen(kind: 'comic')),
       _MoreEntry('Novels', 'LNReader plugins in a JS sandbox', Icons.import_contacts_rounded, (_) => const NovelsScreen()),
       _MoreEntry('Reading list', 'Saved comics & manga', Icons.bookmarks_rounded, (_) => const ReadingListScreen()),
-      _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
+      _MoreEntry('Manga extensions', 'AnymeX manga & Sora manga modules', Icons.extension_rounded, (_) => const EcoMangaScreen()),
+      _MoreEntry('Books', 'Project Gutenberg, Bookracy & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
+      _MoreEntry('Book sites', 'Anna’s Archive, WeLib, Z-Library & more', Icons.travel_explore_rounded, (_) => const BookSitesScreen()),
       _MoreEntry('Archive', 'Internet Archive & Open Library', Icons.account_balance_rounded, (_) => const ArchiveReadingScreen()),
       _MoreEntry('EPUB library', 'Your .epub books kept on device', Icons.book_rounded, (_) => const EpubLibraryScreen()),
       _MoreEntry('Shorts', 'Short films from your addons', Icons.movie_creation_rounded, (_) => const ShortsScreen()),
@@ -78,6 +85,9 @@ class MoreScreen extends StatelessWidget {
       _MoreEntry('Extensions', 'Stremio addons: install & manage', Icons.extension_rounded, (_) => const ExtensionsScreen()),
       _MoreEntry('CloudStream', 'Native .cs3 extensions & providers', Icons.widgets_rounded, (_) => const CloudStreamScreen()),
       _MoreEntry('Hikari', '.hiki packages & their providers', Icons.apps_rounded, (_) => const HikariScreen()),
+      _MoreEntry('Extension ecosystems', 'Sora · SkyStream · Zangetsu · AnymeX', Icons.hub_rounded, (_) => const EcosystemsScreen()),
+      _MoreEntry('Ecosystem sources', 'Browse installed ecosystem catalogs', Icons.public_rounded, (_) => const EcoExplorerScreen()),
+      _MoreEntry('Rule sources', 'JSON-rule scrapers (UniversalScraper rules)', Icons.data_object_rounded, (_) => const RuleScraperScreen()),
       _MoreEntry(
         'Settings',
         'TMDB key, palettes, sources & about',
@@ -130,7 +140,7 @@ class MoreScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Comics & extra manga sources · Novels · all 308 manga sites · EPUB & Internet Archive · Downloads · Dub Studio · Profiles/PIN · Flow/YouTube · Jellyfin · Debrid, 40 film scrapers, subtitles & intro skip · CloudStream, Nuvio & Hikari extensions · TorrServer · Media3 & mpv playback',
+                  'Comics & extra manga sources · Novels (built-in readers, LNReader plugins, Sora novel modules) · all 308 manga sites · EPUB & Internet Archive · Book sites, Bookracy & IMDx · Downloads · Dub Studio · Profiles/PIN · Flow/YouTube · Jellyfin · Debrid, 40 film scrapers, subtitles & intro skip · CloudStream, Nuvio, Hikari, rule scrapers & Sora/SkyStream/Zangetsu/AnymeX ecosystems · TorrServer · Media3 & mpv playback · AniCore anime & Anikura discussions',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],

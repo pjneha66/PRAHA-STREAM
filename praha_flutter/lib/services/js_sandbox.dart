@@ -30,6 +30,7 @@ class JsSandbox {
   bool _closed = false;
 
   static String? _vendorSource;
+  static String? _jszipSource;
 
   static const String _tmdbPlaceholder = '__PRAHA_TMDB__';
 
@@ -38,6 +39,14 @@ class JsSandbox {
     if (cached != null) return cached;
     final source = await rootBundle.loadString('assets/js/vendor.js');
     _vendorSource = source;
+    return source;
+  }
+
+  static Future<String> _jszip() async {
+    final cached = _jszipSource;
+    if (cached != null) return cached;
+    final source = await rootBundle.loadString('assets/js/jszip.js');
+    _jszipSource = source;
     return source;
   }
 
@@ -63,6 +72,12 @@ class JsSandbox {
     if (vendorResult.isError) {
       runtime.dispose();
       throw JsSandboxException('The JS runtime could not start: ${vendorResult.stringResult}');
+    }
+    final jszip = await _jszip();
+    final jszipResult = runtime.evaluate(jszip);
+    if (jszipResult.isError) {
+      runtime.dispose();
+      throw JsSandboxException('The JS runtime could not start: ${jszipResult.stringResult}');
     }
     runtime.evaluate(_shim);
     return sandbox;
@@ -278,12 +293,14 @@ class JsSandbox {
       final text = utf8.decode(response.bodyBytes, allowMalformed: true);
       final lowerHeaders = <String, String>{};
       response.headers.forEach((key, value) => lowerHeaders[key.toLowerCase()] = _restoreTmdb(value));
-      return {
+      final payload = <String, Object?>{
         'status': response.statusCode,
         'url': response.request?.url.toString() ?? url,
         'headers': lowerHeaders,
         'text': text,
       };
+      if (_looksBinary(response, url)) payload['base64'] = base64Encode(response.bodyBytes);
+      return payload as Map<String, dynamic>;
     } catch (error) {
       final text = error.toString();
       return {
@@ -305,6 +322,25 @@ class JsSandbox {
     } catch (_) {
       // A runtime torn down twice is harmless.
     }
+  }
+
+  /// True for a binary answer (an archive, an image): the body travels base64
+  /// too so the JS side can keep every byte, whatever its text was decoded to.
+  static bool _looksBinary(http.Response response, String url) {
+    final type = (response.headers['content-type'] ?? '').toLowerCase();
+    if (type.isNotEmpty) {
+      if (type.startsWith('text/') ||
+          type.contains('json') ||
+          type.contains('javascript') ||
+          type.contains('xml') ||
+          type.contains('html') ||
+          type.contains('urlencoded')) {
+        return false;
+      }
+      return true;
+    }
+    final lower = url.toLowerCase();
+    return lower.endsWith('.sky') || lower.endsWith('.zip') || lower.endsWith('.cbz') || lower.endsWith('.epub');
   }
 
   /// The bare minimum browser globals must exist before the vendor bundle
@@ -552,6 +588,8 @@ class JsSandbox {
   };
   g.setInterval = function() { return 0; };
   g.clearInterval = function() {};
+  g.setImmediate = function(fn) { return g.setTimeout(fn, 0); };
+  g.clearImmediate = function(id) { g.clearTimeout(id); };
 
   function __utf8Bytes(str) {
     str = String(str);
@@ -786,6 +824,54 @@ class JsSandbox {
     });
     due.forEach(function(fn) { try { fn(); } catch (e) {} });
     return due.length;
+  };
+
+  // ── sessionStorage (per session, never reset by an engine call) ──
+  g.__sessionMap = g.__sessionMap || {};
+  g.sessionStorage = {
+    getItem: function(k) { var v = g.__sessionMap[String(k)]; return v === undefined ? null : v; },
+    setItem: function(k, v) { g.__sessionMap[String(k)] = String(v); },
+    removeItem: function(k) { delete g.__sessionMap[String(k)]; },
+    clear: function() { g.__sessionMap = {}; }
+  };
+
+  // ── DOMParser over the bundled cheerio (rule scrapers read HTML with it) ──
+  function __wrapNode(node, $) {
+    if (!node) return null;
+    return {
+      textContent: String($(node).text() || ''),
+      innerHTML: String($(node).html() || ''),
+      getAttribute: function(name) {
+        var value = $(node).attr(String(name));
+        return value == null ? null : String(value);
+      },
+      querySelector: function(sel) {
+        var found = $(node).find(sel);
+        return found && found.length ? __wrapNode(found.get(0), $) : null;
+      },
+      querySelectorAll: function(sel) {
+        var out = [];
+        $(node).find(sel).each(function(i, child) { out.push(__wrapNode(child, $)); });
+        return out;
+      }
+    };
+  }
+  g.DOMParser = function(){};
+  g.DOMParser.prototype.parseFromString = function(html) {
+    var $ = g.cheerio.load(String(html == null ? '' : html));
+    return {
+      querySelector: function(sel) {
+        var found = $(sel);
+        return found && found.length ? __wrapNode(found.get(0), $) : null;
+      },
+      querySelectorAll: function(sel) {
+        var out = [];
+        $(sel).each(function(i, child) { out.push(__wrapNode(child, $)); });
+        return out;
+      },
+      textContent: String($.root().text() || ''),
+      documentElement: __wrapNode($('html').get(0) || $.root().get(0), $)
+    };
   };
 })();
 ''';

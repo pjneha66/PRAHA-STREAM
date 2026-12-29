@@ -17,6 +17,9 @@ export async function nativeFetchText(url: string, options: any = {}): Promise<N
     timeout: options.timeoutMs,
   });
   const status = Number(res && res.status) || 0;
+  // The native bridge throws on a transport failure; callers show that as an
+  // offline error rather than an empty answer.
+  if (!status && res && res.error) throw new Error(String(res.error));
   return {
     ok: status >= 200 && status < 300,
     status,

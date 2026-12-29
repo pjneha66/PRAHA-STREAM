@@ -67,4 +67,72 @@ module.exports = {
     expect(firstStream['url'], 'https://cdn.example/plugin.m3u8');
     expect(firstStream['sourceName'], contains('TestServer'));
   });
+
+  testWidgets('the ported extras answer in QuickJS', (tester) async {
+    final sandbox = await JsSandbox.create(tmdbKey: 'test-key');
+    addTearDown(sandbox.dispose);
+    await sandbox.loadScript(await rootBundle.loadString('assets/js/engines.js'));
+
+    // Publication sites and reading catalogues are pure tables in the bundle.
+    final sites = await sandbox.invoke('bookSites', const []);
+    expect(sites, isA<Map>());
+    final siteMap = Map<String, dynamic>.from(sites as Map);
+    expect(siteMap.keys, containsAll(['annasarchive', 'welib', 'zlib', 'oceanofpdf', 'comicsall', 'getcomics']));
+    expect((siteMap['zlib'] as Map)['browser'], isTrue);
+    expect((siteMap['getcomics'] as Map)['download'], isTrue);
+
+    final ecoDefaults = await sandbox.invoke('ecoDefaults', const []);
+    expect(ecoDefaults, isA<Map>());
+    expect((ecoDefaults as Map).keys, containsAll(['sora', 'skystream', 'zangetsu', 'anymex']));
+    final ecoList = await sandbox.invoke('ecoList', const []);
+    expect(ecoList, isA<List>());
+
+    final builtins = await sandbox.invoke('novelBuiltins', const []);
+    expect(builtins, isA<Map>());
+    expect((builtins as Map).keys, containsAll(['readnovelfull', 'wanderinginn', 'standardebooks', 'novgo']));
+
+    final ids = await sandbox.invoke('anikuraIds', [
+      {'anime': {'malId': 21}}
+    ]);
+    expect(ids, isA<Map>());
+    expect((ids as Map)['mal'], 21);
+
+    final emptyCatalog = await sandbox.invoke('ecoReadingList', ['manga']);
+    expect(emptyCatalog, isA<List>());
+
+    // The DOMParser shim over the bundled cheerio (rule scrapers read HTML with it).
+    final dom = await sandbox.call(
+      "const doc = new DOMParser().parseFromString('<div><a class=\"x\" href=\"/p\">Hi</a><b>Bye</b></div>', 'text/html');\n"
+      "module.exports = { text: doc.querySelector('a.x').textContent, href: doc.querySelector('a.x').getAttribute('href'), count: doc.querySelectorAll('a').length, bold: doc.querySelectorAll('b')[0].textContent };",
+      '',
+      const [],
+    );
+    expect(dom, isA<Map>());
+    final domMap = Map<String, dynamic>.from(dom as Map);
+    expect(domMap['text'], 'Hi');
+    expect(domMap['href'], '/p');
+    expect(domMap['count'], 1);
+    expect(domMap['bold'], 'Bye');
+
+    // JSZip loads the archive bytes a latin-1 response round-tripped through TextEncoder.
+    final zip = await sandbox.call(
+      "module.exports.run = async function () {\n"
+      "  var z = new JSZip();\n"
+      "  z.file('plugin.js', 'function getHome(){}');\n"
+      "  z.file('plugin.json', JSON.stringify({ packageName: 'dev.test.sky', name: 'Test Sky' }));\n"
+      "  var bytes = await z.generateAsync({ type: 'uint8array' });\n"
+      "  var latin = ''; for (var i = 0; i < bytes.length; i++) latin += String.fromCharCode(bytes[i]);\n"
+      "  var round = new TextEncoder().encode(latin);\n"
+      "  var loaded;\n"
+      "  try { loaded = await JSZip.loadAsync(round); } catch (e) { loaded = await JSZip.loadAsync(__utf8Decode(round)); }\n"
+      "  return { names: Object.keys(loaded.files), script: await loaded.file('plugin.js').async('string') };\n"
+      "};",
+      'run',
+      const [],
+    );
+    expect(zip, isA<Map>());
+    final zipMap = Map<String, dynamic>.from(zip as Map);
+    expect((zipMap['names'] as List), containsAll(['plugin.js', 'plugin.json']));
+    expect('${zipMap['script']}', contains('getHome'));
+  });
 }
