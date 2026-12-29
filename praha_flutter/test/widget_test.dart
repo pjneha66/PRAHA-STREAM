@@ -40,7 +40,7 @@ void main() {
   });
 
   testWidgets('More hub opens every ported section and Settings switches the palette', (tester) async {
-    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.physicalSize = const Size(800, 3400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -55,7 +55,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.grid_view_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Everything in PRAHA STREAM, one place.'), findsOneWidget);
-    for (final label in ['Anime', 'Music', 'Audiobooks', 'Radio', 'Manga', 'Books', 'Shorts', 'Calendar', 'Extensions', 'Settings']) {
+    for (final label in ['Anime', 'Music', 'Audiobooks', 'Radio', 'Manga', 'Books', 'Shorts', 'Calendar', 'Collections', 'Telegram', 'Extensions', 'Settings']) {
       expect(find.text(label), findsOneWidget, reason: '$label tile should be in the More hub');
     }
 

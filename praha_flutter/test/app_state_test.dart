@@ -190,4 +190,49 @@ void main() {
     final reloaded = AppState.fromPrefs(await SharedPreferences.getInstance());
     expect(reloaded.recentManga.first.mangaId, 'x9');
   });
+
+  test('live favourites, smart groups, Xtream portals and Telegram channels persist', () async {
+    const channel = IptvChannel(name: 'Sky Sports F1', url: 'https://tv.example/f1.m3u8', group: 'Sports');
+    final state = await fresh();
+    state.toggleFavoriteChannel(channel);
+    expect(state.isFavoriteChannel(channel.url), isTrue);
+    expect(state.favoriteChannels.single.name, 'Sky Sports F1');
+    state.toggleFavoriteChannel(channel);
+    expect(state.isFavoriteChannel(channel.url), isFalse);
+    state.toggleFavoriteChannel(channel);
+
+    state.addSmartRule('Motorsports!', ['F1', 'MotoGP']);
+    expect(state.smartRules.single.id, 'motorsports');
+    expect(state.smartRules.single.keywords, ['F1', 'MotoGP']);
+    state.addSmartRule('Motorsports', ['F1', 'NASCAR'], exclude: ['ppv']);
+    expect(state.smartRules, hasLength(1)); // same label replaces the group
+    expect(state.smartRules.single.keywords, ['F1', 'NASCAR']);
+    expect(state.smartRules.single.exclude, ['ppv']);
+    state.addSmartRule('  ', ['x']);
+    expect(state.smartRules, hasLength(1));
+    state.addSmartRule('News', ['news']);
+    expect(state.smartRules.map((r) => r.label).toList(), ['Motorsports', 'News']);
+    state.removeSmartRule('motorsports');
+    expect(state.smartRules.single.label, 'News');
+
+    state.addXtreamPortal(name: 'Living Room', host: 'http://portal.example:8080', username: 'u', password: 'p');
+    expect(state.xtreamPortals.single.displayName, 'Living Room');
+    expect(state.xtreamPortals.single.baseUrl, 'http://portal.example:8080');
+    state.addXtreamPortal(name: '', host: '', username: 'u', password: 'p');
+    expect(state.xtreamPortals, hasLength(1));
+    state.removeXtreamPortal(state.xtreamPortals.single.id);
+    expect(state.xtreamPortals, isEmpty);
+
+    state.addTelegramChannel('@DemoChan');
+    state.addTelegramChannel('demochann');
+    state.addTelegramChannel('demochann'); // duplicate ignored, case-insensitive
+    expect(state.telegramChannels, ['demochann', 'DemoChan']);
+    state.removeTelegramChannel('DEMOCHANN');
+    expect(state.telegramChannels, ['DemoChan']);
+
+    final reloaded = AppState.fromPrefs(await SharedPreferences.getInstance());
+    expect(reloaded.isFavoriteChannel(channel.url), isTrue);
+    expect(reloaded.smartRules.single.label, 'News');
+    expect(reloaded.telegramChannels.single, 'DemoChan');
+  });
 }

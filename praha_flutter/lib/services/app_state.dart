@@ -7,10 +7,12 @@ import '../models/addon.dart';
 import '../models/media_item.dart';
 import '../theme/praha_theme.dart';
 import 'builtin_tmdb.dart';
+import 'live_smart_channels.dart';
 import 'radio_service.dart';
 import 'tmdb_client.dart';
+import 'xtream_service.dart';
 
-const String kAppVersion = '3.2.0';
+const String kAppVersion = '3.3.0';
 
 /// One unmodifiable snapshot of everything the Settings screen owns.
 @immutable
@@ -125,6 +127,10 @@ class AppState extends ChangeNotifier {
     this._recentStations,
     this._customStations,
     this._recentManga,
+    this._favoriteChannels,
+    this._smartRules,
+    this._xtreamPortals,
+    this._telegramChannels,
   );
 
   static const _settingsKey = 'praha3.settings';
@@ -135,6 +141,10 @@ class AppState extends ChangeNotifier {
   static const _radioRecentsKey = 'praha3.radio.recents';
   static const _radioCustomKey = 'praha3.radio.custom';
   static const _mangaRecentKey = 'praha3.manga.recent';
+  static const _liveFavoritesKey = 'praha3.live.favorites';
+  static const _liveSmartKey = 'praha3.live.smart';
+  static const _liveXtreamKey = 'praha3.live.xtream';
+  static const _telegramKey = 'praha3.telegram.channels';
 
   final SharedPreferences _prefs;
   AppSettings _settings;
@@ -145,6 +155,10 @@ class AppState extends ChangeNotifier {
   final List<RadioStation> _recentStations;
   final List<RadioStation> _customStations;
   final List<RecentManga> _recentManga;
+  final List<IptvChannel> _favoriteChannels;
+  final List<SmartChannelRule> _smartRules;
+  final List<XtreamPortal> _xtreamPortals;
+  final List<String> _telegramChannels;
 
   TmdbClient? _tmdbClient;
   String _tmdbKeyCached = '';
@@ -237,6 +251,59 @@ class AppState extends ChangeNotifier {
       recentManga.clear();
     }
 
+    final favoriteChannels = <IptvChannel>[];
+    try {
+      final raw = prefs.getString(_liveFavoritesKey);
+      if (raw != null) {
+        for (final entry in jsonDecode(raw) as List) {
+          if (entry is Map) {
+            final channel = IptvChannel.tryFromJson(Map<String, dynamic>.from(entry));
+            if (channel != null) favoriteChannels.add(channel);
+          }
+        }
+      }
+    } catch (_) {
+      favoriteChannels.clear();
+    }
+
+    final smartRules = <SmartChannelRule>[];
+    try {
+      final raw = prefs.getString(_liveSmartKey);
+      if (raw != null) {
+        for (final entry in jsonDecode(raw) as List) {
+          if (entry is Map) {
+            final rule = SmartChannelRule.tryFromJson(Map<String, dynamic>.from(entry));
+            if (rule != null) smartRules.add(rule);
+          }
+        }
+      }
+    } catch (_) {
+      smartRules.clear();
+    }
+
+    final portals = <XtreamPortal>[];
+    try {
+      final raw = prefs.getString(_liveXtreamKey);
+      if (raw != null) {
+        for (final entry in jsonDecode(raw) as List) {
+          if (entry is Map) {
+            final portal = XtreamPortal.tryFromJson(Map<String, dynamic>.from(entry));
+            if (portal != null) portals.add(portal);
+          }
+        }
+      }
+    } catch (_) {
+      portals.clear();
+    }
+
+    final telegramChannels = <String>[];
+    try {
+      final raw = prefs.getString(_telegramKey);
+      if (raw != null) telegramChannels.addAll((jsonDecode(raw) as List).whereType<String>());
+    } catch (_) {
+      telegramChannels.clear();
+    }
+
     final state = AppState._(
       prefs,
       settings,
@@ -247,9 +314,97 @@ class AppState extends ChangeNotifier {
       readStations(_radioRecentsKey),
       readStations(_radioCustomKey),
       recentManga,
+      favoriteChannels,
+      smartRules,
+      portals,
+      telegramChannels,
     );
     PrahaMotion.reduceMotion = settings.reduceMotion;
     return state;
+  }
+
+  List<IptvChannel> get favoriteChannels => List.unmodifiable(_favoriteChannels);
+  List<SmartChannelRule> get smartRules => List.unmodifiable(_smartRules);
+  List<XtreamPortal> get xtreamPortals => List.unmodifiable(_xtreamPortals);
+  List<String> get telegramChannels => List.unmodifiable(_telegramChannels);
+
+  bool isFavoriteChannel(String url) => _favoriteChannels.any((channel) => channel.url == url);
+
+  void toggleFavoriteChannel(IptvChannel channel) {
+    final index = _favoriteChannels.indexWhere((entry) => entry.url == channel.url);
+    if (index >= 0) {
+      _favoriteChannels.removeAt(index);
+    } else {
+      _favoriteChannels.insert(0, channel);
+    }
+    _prefs.setString(_liveFavoritesKey, jsonEncode([for (final c in _favoriteChannels) c.toJson()]));
+    notifyListeners();
+  }
+
+  /// Adds a smart group, replacing one with the same label — the words are the
+  /// group, so the same name never makes a second chip.
+  void addSmartRule(String label, List<String> keywords, {List<String> exclude = const []}) {
+    final cleanLabel = label.trim();
+    final cleanKeywords = keywords.map((k) => k.trim()).where((k) => k.isNotEmpty).toList();
+    if (cleanLabel.isEmpty || cleanKeywords.isEmpty) return;
+    final rule = SmartChannelRule.fromLabel(cleanLabel, cleanKeywords, exclude: exclude);
+    final next = [
+      ..._smartRules.where((existing) => existing.id != rule.id),
+      rule,
+    ];
+    _smartRules
+      ..clear()
+      ..addAll(next);
+    _prefs.setString(_liveSmartKey, jsonEncode([for (final r in _smartRules) r.toJson()]));
+    notifyListeners();
+  }
+
+  void removeSmartRule(String id) {
+    final before = _smartRules.length;
+    _smartRules.removeWhere((rule) => rule.id == id);
+    if (_smartRules.length == before) return;
+    _prefs.setString(_liveSmartKey, jsonEncode([for (final r in _smartRules) r.toJson()]));
+    notifyListeners();
+  }
+
+  void addXtreamPortal({required String name, required String host, required String username, required String password}) {
+    final cleanHost = host.trim();
+    final cleanUser = username.trim();
+    if (cleanHost.isEmpty || cleanUser.isEmpty) return;
+    final portal = XtreamPortal(
+      id: 'xtream:${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      host: cleanHost,
+      username: cleanUser,
+      password: password.trim(),
+    );
+    _xtreamPortals.add(portal);
+    _prefs.setString(_liveXtreamKey, jsonEncode([for (final p in _xtreamPortals) p.toJson()]));
+    notifyListeners();
+  }
+
+  void removeXtreamPortal(String id) {
+    final before = _xtreamPortals.length;
+    _xtreamPortals.removeWhere((portal) => portal.id == id);
+    if (_xtreamPortals.length == before) return;
+    _prefs.setString(_liveXtreamKey, jsonEncode([for (final p in _xtreamPortals) p.toJson()]));
+    notifyListeners();
+  }
+
+  void addTelegramChannel(String channel) {
+    final clean = channel.trim().replaceFirst(RegExp(r'^@'), '');
+    if (clean.isEmpty || _telegramChannels.any((c) => c.toLowerCase() == clean.toLowerCase())) return;
+    _telegramChannels.insert(0, clean);
+    _prefs.setString(_telegramKey, jsonEncode(_telegramChannels));
+    notifyListeners();
+  }
+
+  void removeTelegramChannel(String channel) {
+    final before = _telegramChannels.length;
+    _telegramChannels.removeWhere((c) => c.toLowerCase() == channel.toLowerCase());
+    if (_telegramChannels.length == before) return;
+    _prefs.setString(_telegramKey, jsonEncode(_telegramChannels));
+    notifyListeners();
   }
 
   List<RadioStation> get favoriteStations => List.unmodifiable(_favoriteStations);

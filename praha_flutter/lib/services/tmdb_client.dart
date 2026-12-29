@@ -14,6 +14,15 @@ class TmdbException implements Exception {
   String toString() => message;
 }
 
+/// One TMDB collection result (a franchise page TMDB knows by id).
+class TmdbCollectionSummary {
+  final int id;
+  final String title;
+  final String? posterUrl;
+
+  const TmdbCollectionSummary({required this.id, required this.title, this.posterUrl});
+}
+
 /// A small, typed TMDB v3 client. Both classic API keys (`api_key=…`) and v4
 /// read-access tokens (`Authorization: Bearer eyJ…`) are accepted.
 class TmdbClient {
@@ -146,6 +155,46 @@ class TmdbClient {
     };
     final items = _results(await _get(path, query), typeHint: type);
     return items.where((item) => item.posterPath != null && item.voteAverage > 0).toList();
+  }
+
+  /// TMDB's collection search (franchises like "Harry Potter Collection").
+  Future<List<TmdbCollectionSummary>> searchCollections(String query, {int page = 1}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final json = await _get('/search/collection', {
+      'query': trimmed,
+      'page': '$page',
+      'include_adult': 'false',
+    });
+    if (json is! Map || json['results'] is! List) return const [];
+    final out = <TmdbCollectionSummary>[];
+    for (final entry in json['results'] as List) {
+      if (entry is! Map) continue;
+      final id = entry['id'];
+      final name = (entry['name'] ?? '').toString().trim();
+      if (id is! int || name.isEmpty) continue;
+      final poster = entry['poster_path'];
+      out.add(TmdbCollectionSummary(
+        id: id,
+        title: name,
+        posterUrl: poster is String && poster.isNotEmpty ? 'https://image.tmdb.org/t/p/w500$poster' : null,
+      ));
+    }
+    return out;
+  }
+
+  /// Every film of one TMDB collection, oldest first.
+  Future<List<MediaItem>> collectionMovies(int collectionId) async {
+    final json = await _get('/collection/$collectionId');
+    if (json is! Map || json['parts'] is! List) return const [];
+    final items = <MediaItem>[];
+    for (final entry in json['parts'] as List) {
+      if (entry is! Map) continue;
+      final mapped = MediaItem.tryFromTmdb(Map<String, dynamic>.from(entry), typeHint: MediaType.movie);
+      if (mapped != null) items.add(mapped);
+    }
+    items.sort((a, b) => (a.releaseDate ?? '9999').compareTo(b.releaseDate ?? '9999'));
+    return items;
   }
 
   /// Full details for a title, with cast, similar titles and (for series) the

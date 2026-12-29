@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.2.0, preview)
+# PRAHA STREAM — Flutter (v3.3.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -9,9 +9,9 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed.
 > Not yet ported to Flutter: Comics, Novels (LNReader plugins), the rest of the
-> manga sites (MangaDex is the reader so far), Downloads, Dub Studio, Telegram,
-> Collections, smart Live TV groups / Xtream portals, profiles/PIN,
-> CloudStream/Nuvio/Hikari extensions and the native mpv/Media3/TorrServer stack.
+> manga sites (MangaDex is the reader so far), Downloads, Dub Studio,
+> profiles/PIN, CloudStream/Nuvio/Hikari extensions and the native
+> mpv/Media3/TorrServer stack.
 >
 > Ported in 3.1.0: the **More** hub and five sections — **Radio** (SomaFM +
 > Radio Browser, favourites/recents/custom streams, audioplayers playback),
@@ -26,8 +26,17 @@ build signed with the release key installs straight over the old Capacitor app.
 > **Music** (Audius free full tracks: trending by genre, search, a queue player
 > with auto-next, prev/next) and **Audiobooks** (LibriVox: latest list, title
 > and author search, chapter player with auto-next and prev/next).
+>
+> Ported in 3.3.0: **Live TV upgrades** — Xtream-Codes portals (login, live
+> categories and streams over the player API, stored on device), channel
+> favourites, and VyseTV-style **smart groups** (a name and its words gather
+> matching channels from playlists, portals and favourites, whole-word matching
+> for short words, exclude words); **Collections** (the 12 curated franchises
+> and shared universes from the full app plus TMDB collection search, titles
+> in release order); and **Telegram** (public t.me channel video previews with
+> saved channels, Load older and in-app playback).
 
-## What is in 3.2.0
+## What is in 3.3.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a

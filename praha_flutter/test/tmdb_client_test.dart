@@ -146,6 +146,39 @@ void main() {
     expect(seen.queryParameters.containsKey('with_runtime.lte'), isFalse);
   });
 
+  test('searchCollections parses TMDB collection results', () async {
+    final client = TmdbClient('k', httpClient: MockClient((request) async {
+      expect(request.url.path, '/3/search/collection');
+      expect(request.url.queryParameters['query'], 'harry potter');
+      return _json({
+        'results': [
+          {'id': 10, 'name': 'Harry Potter Collection', 'poster_path': '/hp.jpg'},
+          {'id': 11, 'name': ''},
+        ],
+      });
+    }));
+    final collections = await client.searchCollections('  harry potter ');
+    expect(collections.single.id, 10);
+    expect(collections.single.title, 'Harry Potter Collection');
+    expect(collections.single.posterUrl, 'https://image.tmdb.org/t/p/w500/hp.jpg');
+    expect(await client.searchCollections('  '), isEmpty);
+  });
+
+  test('collectionMovies sorts the parts by release date', () async {
+    final client = TmdbClient('k', httpClient: MockClient((request) async {
+      expect(request.url.path, '/3/collection/10');
+      return _json({
+        'parts': [
+          {'id': 2, 'title': 'Part Two', 'release_date': '2001-01-01'},
+          {'id': 1, 'title': 'Part One', 'release_date': '1999-01-01', 'poster_path': '/p1.jpg'},
+        ],
+      });
+    }));
+    final items = await client.collectionMovies(10);
+    expect(items.map((i) => i.title).toList(), ['Part One', 'Part Two']);
+    expect(items.first.posterUrl, 'https://image.tmdb.org/t/p/w500/p1.jpg');
+  });
+
   test('episodes are mapped with their real season number', () async {
     final client = TmdbClient('k', httpClient: MockClient((request) async {
       expect(request.url.path, '/3/tv/5/season/3');

@@ -153,7 +153,7 @@ class StreamSource {
   String get analysisText => [name ?? '', title ?? '', description ?? ''].join(' ').toLowerCase();
 }
 
-/// A channel parsed from an M3U playlist.
+/// A channel parsed from an M3U playlist or an Xtream portal.
 @immutable
 class IptvChannel {
   final String name;
@@ -167,4 +167,18 @@ class IptvChannel {
     this.logo = '',
     this.group = 'Ungrouped',
   });
+
+  Map<String, dynamic> toJson() => {'name': name, 'url': url, 'logo': logo, 'group': group};
+
+  static IptvChannel? tryFromJson(Map<String, dynamic> json) {
+    final name = (json['name'] ?? '').toString().trim();
+    final url = (json['url'] ?? '').toString().trim();
+    if (name.isEmpty || url.isEmpty) return null;
+    return IptvChannel(
+      name: name,
+      url: url,
+      logo: (json['logo'] ?? '').toString(),
+      group: (json['group'] ?? 'Ungrouped').toString(),
+    );
+  }
 }

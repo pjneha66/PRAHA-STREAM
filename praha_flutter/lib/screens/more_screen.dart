@@ -6,12 +6,14 @@ import '../widgets/glass.dart';
 import 'anime_screen.dart';
 import 'audiobooks_screen.dart';
 import 'books_screen.dart';
+import 'collections_screen.dart';
 import 'calendar_screen.dart';
 import 'extensions_screen.dart';
 import 'manga_screen.dart';
 import 'music_screen.dart';
 import 'radio_screen.dart';
 import 'settings_screen.dart';
+import 'telegram_screen.dart';
 import 'shorts_screen.dart';
 
 class _MoreEntry {
@@ -44,6 +46,8 @@ class MoreScreen extends StatelessWidget {
       _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
       _MoreEntry('Shorts', 'Short films from your addons', Icons.movie_creation_rounded, (_) => const ShortsScreen()),
       _MoreEntry('Calendar', 'Anime, film & series releases', Icons.calendar_month_rounded, (_) => const CalendarScreen()),
+      _MoreEntry('Collections', 'Franchises, universes & TMDB collections', Icons.layers_rounded, (_) => const CollectionsScreen()),
+      _MoreEntry('Telegram', 'Public channel videos from t.me', Icons.telegram_rounded, (_) => const TelegramScreen()),
       _MoreEntry('Extensions', 'Stremio addons: install & manage', Icons.extension_rounded, (_) => const ExtensionsScreen()),
       _MoreEntry(
         'Settings',
@@ -97,7 +101,7 @@ class MoreScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Comics · Novels · the rest of the manga sites · Downloads · Dub Studio · Telegram · Collections · smart Live TV groups · profiles/PIN · CloudStream, Nuvio & Hikari extensions · the native mpv/Media3 stack',
+                  'Comics · Novels · the rest of the manga sites · Downloads · Dub Studio · profiles/PIN · CloudStream, Nuvio & Hikari extensions · the native mpv/Media3 stack',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],
