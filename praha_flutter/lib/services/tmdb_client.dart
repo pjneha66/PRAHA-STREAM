@@ -80,6 +80,40 @@ class TmdbClient {
     await _get('/configuration');
   }
 
+  /// A person page: photo, birthday/place and the TMDB combined credits.
+  Future<({String name, String? profileUrl, String? birthday, String? placeOfBirth, String? biography, List<MediaItem> credits})?>
+      getPerson(int personId) async {
+    final json = await _get('/person/$personId', {'append_to_response': 'combined_credits'});
+    if (json is! Map) return null;
+    final map = Map<String, dynamic>.from(json);
+    final name = (map['name'] ?? '').toString().trim();
+    if (name.isEmpty) return null;
+    final credits = <MediaItem>[];
+    final seen = <String>{};
+    final combined = map['combined_credits'];
+    if (combined is Map && combined['cast'] is List) {
+      for (final entry in combined['cast'] as List) {
+        if (entry is! Map) continue;
+        final record = Map<String, dynamic>.from(entry);
+        final kind = record['media_type'];
+        if (kind != 'movie' && kind != 'tv') continue;
+        final type = kind == 'tv' ? MediaType.tv : MediaType.movie;
+        final mapped = MediaItem.tryFromTmdb(record, typeHint: type);
+        if (mapped == null || !seen.add(mapped.key)) continue;
+        credits.add(mapped);
+        if (credits.length >= 30) break;
+      }
+    }
+    return (
+      name: name,
+      profileUrl: map['profile_path'] is String && '${map['profile_path']}'.isNotEmpty ? 'https://image.tmdb.org/t/p/w342${map['profile_path']}' : null,
+      birthday: map['birthday'] as String?,
+      placeOfBirth: map['place_of_birth'] as String?,
+      biography: (map['biography'] ?? '').toString().isEmpty ? null : '${map['biography']}',
+      credits: credits,
+    );
+  }
+
   List<MediaItem> _results(dynamic response, {MediaType? typeHint}) {
     if (response is! Map) return const [];
     final results = response['results'];
@@ -221,6 +255,7 @@ class TmdbClient {
           name: name,
           character: (entry['character'] as String?) ?? '',
           profilePath: entry['profile_path'] as String?,
+          personId: (entry['id'] as num?)?.toInt(),
         ));
       }
     }

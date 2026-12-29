@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
 import '../services/reading_engines.dart';
+import '../services/reading_saved.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -305,11 +306,26 @@ class _ExtraReadingDetailScreenState extends State<ExtraReadingDetailScreen> {
   bool _loading = true;
   String? _error;
   int _chapterPage = 1;
+  bool _ascending = false;
+  bool _saved = false;
 
   @override
   void initState() {
     super.initState();
+    _checkSaved();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _checkSaved() async {
+    final saved = await ReadingSavedService.isSaved(widget.source, widget.title.id);
+    if (mounted) setState(() => _saved = saved);
+  }
+
+  Future<void> _toggleSaved() async {
+    final now = await ReadingSavedService.toggle(widget.source, widget.title);
+    if (!mounted) return;
+    setState(() => _saved = now);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(now ? 'Saved to your reading list.' : 'Removed from your reading list.')));
   }
 
   Future<void> _load() async {
@@ -436,6 +452,9 @@ class _ExtraReadingDetailScreenState extends State<ExtraReadingDetailScreen> {
                   GlassIconButton(icon: Icons.arrow_back_rounded, onTap: () => Navigator.of(context).maybePop(), tooltip: 'Back'),
                   const SizedBox(width: 12),
                   Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.titleLarge?.copyWith(fontSize: 18))),
+                  GlassIconButton(icon: _saved ? Icons.bookmark_rounded : Icons.bookmark_add_outlined, size: 36, iconSize: 17, tooltip: 'Save', onTap: _toggleSaved),
+                  const SizedBox(width: 6),
+                  GlassIconButton(icon: _ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 36, iconSize: 17, tooltip: 'Chapter order', onTap: () => setState(() => _ascending = !_ascending)),
                 ],
               ),
             ),
@@ -497,7 +516,7 @@ class _ExtraReadingDetailScreenState extends State<ExtraReadingDetailScreen> {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Text('Chapters · ${_detail.chapters.length}', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                            Text('Chapters · ${_detail.chapters.length} · ${_ascending ? 'oldest first' : 'newest first'}', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
                             const SizedBox(height: 6),
                             if (_detail.chapters.isEmpty)
                               const Padding(
@@ -505,32 +524,39 @@ class _ExtraReadingDetailScreenState extends State<ExtraReadingDetailScreen> {
                                 child: EmptyState(icon: Icons.menu_book_rounded, title: 'No chapters', message: 'This source listed no readable chapters for the title.'),
                               )
                             else
-                              GlassCard(
-                                padding: EdgeInsets.zero,
-                                radius: 20,
-                                child: Column(
-                                  children: [
-                                    for (var i = 0; i < _detail.chapters.length; i++) ...[
-                                      if (i > 0) Divider(color: colors.line, height: 1, indent: 16),
-                                      ListTile(
-                                        dense: true,
-                                        title: Text(_detail.chapters[i].title, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(fontSize: 12.8)),
-                                        subtitle: _detail.chapters[i].date != null && _detail.chapters[i].date!.isNotEmpty
-                                            ? Text(_detail.chapters[i].date!, style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 10.5))
-                                            : null,
-                                        trailing: Icon(Icons.chevron_right_rounded, color: colors.muted),
-                                        onTap: () => Navigator.of(context).push(prahaRoute(ExtraReadingReaderScreen(
-                                          source: widget.source,
-                                          seriesTitle: name,
-                                          title: title,
-                                          detail: _detail,
-                                          startIndex: i,
-                                        ))),
-                                      ),
+                              Builder(builder: (context) {
+                                final order = List<int>.generate(_detail.chapters.length, (i) => i);
+                                if (_ascending) order.setAll(0, order.reversed.toList());
+                                return GlassCard(
+                                  padding: EdgeInsets.zero,
+                                  radius: 20,
+                                  child: Column(
+                                    children: [
+                                      for (var pos = 0; pos < order.length; pos++) ...[
+                                        if (pos > 0) Divider(color: colors.line, height: 1, indent: 16),
+                                        Builder(builder: (context) {
+                                          final i = order[pos];
+                                          return ListTile(
+                                            dense: true,
+                                            title: Text(_detail.chapters[i].title, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(fontSize: 12.8)),
+                                            subtitle: _detail.chapters[i].date != null && _detail.chapters[i].date!.isNotEmpty
+                                                ? Text(_detail.chapters[i].date!, style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 10.5))
+                                                : null,
+                                            trailing: Icon(Icons.chevron_right_rounded, color: colors.muted),
+                                            onTap: () => Navigator.of(context).push(prahaRoute(ExtraReadingReaderScreen(
+                                              source: widget.source,
+                                              seriesTitle: name,
+                                              title: title,
+                                              detail: _detail,
+                                              startIndex: i,
+                                            ))),
+                                          );
+                                        }),
+                                      ],
                                     ],
-                                  ],
-                                ),
-                              ),
+                                  ),
+                                );
+                              }),
                             if ((_detail.nextChapterPage ?? 0) > 0) ...[
                               const SizedBox(height: 12),
                               GradientButton(
@@ -697,10 +723,14 @@ class _ExtraReadingReaderScreenState extends State<ExtraReadingReaderScreen> {
                       : ListView.builder(
                           padding: EdgeInsets.zero,
                           itemCount: _pages.length,
-                          itemBuilder: (context, index) => RemoteImage(
-                            url: _pages[index],
-                            fit: BoxFit.fitWidth,
-                            fallbackIcon: Icons.image_rounded,
+                          itemBuilder: (context, index) => InteractiveViewer(
+                            minScale: 1,
+                            maxScale: 3,
+                            child: RemoteImage(
+                              url: _pages[index],
+                              fit: BoxFit.fitWidth,
+                              fallbackIcon: Icons.image_rounded,
+                            ),
                           ),
                         ),
             ),

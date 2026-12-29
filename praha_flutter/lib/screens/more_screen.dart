@@ -23,6 +23,7 @@ import 'music_screen.dart';
 import 'novels_screen.dart';
 import 'nuvio_screen.dart';
 import 'profiles_screen.dart';
+import 'reading_list_screen.dart';
 import 'radio_screen.dart';
 import 'settings_screen.dart';
 import 'telegram_screen.dart';
@@ -62,6 +63,7 @@ class MoreScreen extends StatelessWidget {
       _MoreEntry('Comics', 'Comick multi-source search & reader', Icons.collections_bookmark_rounded, (_) => const ComicsScreen()),
       _MoreEntry('More comics', 'Sanka · WEBTOON · WeebCentral · MangaDex', Icons.local_library_rounded, (_) => const ExtraReadingScreen(kind: 'comic')),
       _MoreEntry('Novels', 'LNReader plugins in a JS sandbox', Icons.import_contacts_rounded, (_) => const NovelsScreen()),
+      _MoreEntry('Reading list', 'Saved comics & manga', Icons.bookmarks_rounded, (_) => const ReadingListScreen()),
       _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
       _MoreEntry('Archive', 'Internet Archive & Open Library', Icons.account_balance_rounded, (_) => const ArchiveReadingScreen()),
       _MoreEntry('EPUB library', 'Your .epub books kept on device', Icons.book_rounded, (_) => const EpubLibraryScreen()),

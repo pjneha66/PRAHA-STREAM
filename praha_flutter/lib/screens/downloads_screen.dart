@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../navigation.dart';
 import '../services/download_engine.dart';
 import '../services/download_manager.dart';
+import '../services/network_tools_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -66,22 +68,28 @@ class DownloadsScreen extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: tasks.isEmpty
-                  ? const EmptyState(
-                      icon: Icons.download_rounded,
-                      title: 'Nothing downloaded yet',
-                      message: 'Open any title, choose a source, and tap the download icon to save it for offline viewing.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 16, PrahaSpace.pageH, 40),
-                      itemCount: tasks.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) => _DownloadTile(
-                        task: tasks[index],
-                        manager: manager,
-                        onPlay: () => _play(context, tasks[index]),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 16, PrahaSpace.pageH, 40),
+                children: [
+                  const _NativeDownloadsSection(),
+                  if (tasks.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: EmptyState(
+                        icon: Icons.download_rounded,
+                        title: 'Nothing downloaded yet',
+                        message: 'Open any title, choose a source, and tap the download icon to save it for offline viewing.',
                       ),
-                    ),
+                    )
+                  else ...[
+                    const SizedBox(height: 12),
+                    for (final task in tasks) ...[
+                      _DownloadTile(task: task, manager: manager, onPlay: () => _play(context, task)),
+                      const SizedBox(height: 10),
+                    ],
+                  ],
+                ],
+              ),
             ),
           ],
         ),
@@ -208,6 +216,115 @@ class _ActionChip extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// Native multi-connection download queue (Hikari/native bridge): live
+/// progress with play, pause/resume, share/export and remove actions.
+class _NativeDownloadsSection extends StatefulWidget {
+  const _NativeDownloadsSection();
+
+  @override
+  State<_NativeDownloadsSection> createState() => _NativeDownloadsSectionState();
+}
+
+class _NativeDownloadsSectionState extends State<_NativeDownloadsSection> {
+  List<Map<String, dynamic>> _jobs = const [];
+  final Map<String, Map<String, dynamic>> _status = {};
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _timer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _tick());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final jobs = await NetworkToolsService.nativeDownloads();
+    if (!mounted) return;
+    setState(() => _jobs = jobs);
+    await _tick();
+  }
+
+  Future<void> _tick() async {
+    if (_jobs.isEmpty) return;
+    final next = <String, Map<String, dynamic>>{};
+    for (final job in _jobs) {
+      final id = '${job['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      final status = await NetworkToolsService.downloadStatus(id);
+      if (status != null) next[id] = status;
+    }
+    if (mounted) setState(() => _status.addAll(next));
+  }
+
+  Future<void> _action(String id, String action) async {
+    await NetworkToolsService.downloadAction(id, action);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_jobs.isEmpty) return const SizedBox.shrink();
+    final colors = context.praha;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Native downloads', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+        const SizedBox(height: 8),
+        for (final job in _jobs) ...[
+          Builder(builder: (context) {
+            final id = '${job['id'] ?? ''}';
+            final status = _status[id] ?? const <String, dynamic>{};
+            final state = '${status['state'] ?? 'queued'}';
+            final bytes = (status['bytes'] as num?)?.toInt() ?? 0;
+            final total = (status['total'] as num?)?.toInt() ?? 0;
+            return GlassCard(
+              padding: const EdgeInsets.all(12),
+              radius: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${job['title'] ?? 'Download'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: context.texts.titleSmall?.copyWith(fontSize: 12.8)),
+                  const SizedBox(height: 4),
+                  Text(
+                    total > 0 ? '$state · ${(bytes / 1048576).toStringAsFixed(1)} / ${(total / 1048576).toStringAsFixed(1)} MB' : state,
+                    style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11),
+                  ),
+                  if (total > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: LinearProgressIndicator(value: (bytes / total).clamp(0.0, 1.0), minHeight: 3, backgroundColor: colors.surfaceHigh, color: colors.accent),
+                    ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (state == 'complete') AuroraChip(label: 'Play', onTap: () => _action(id, 'play')),
+                      if (state == 'queued' || state == 'downloading') AuroraChip(label: 'Pause', onTap: () => _action(id, 'pause')),
+                      if (state == 'paused' || state == 'failed') AuroraChip(label: 'Resume', onTap: () => _action(id, 'resume')),
+                      if (status['shareable'] == true) AuroraChip(label: 'Share', onTap: () => _action(id, 'share')),
+                      if (status['canExport'] == true) AuroraChip(label: 'Export', onTap: () => _action(id, 'export')),
+                      AuroraChip(label: 'Remove', onTap: () => _action(id, 'remove')),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 8),
+        ],
+      ],
     );
   }
 }

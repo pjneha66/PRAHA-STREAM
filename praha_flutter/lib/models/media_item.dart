@@ -357,8 +357,9 @@ class CastMember {
   final String name;
   final String character;
   final String? profilePath;
+  final int? personId;
 
-  const CastMember({required this.name, required this.character, this.profilePath});
+  const CastMember({required this.name, required this.character, this.profilePath, this.personId});
 
   String get profileUrl =>
       profilePath == null || profilePath!.isEmpty ? '' : 'https://image.tmdb.org/t/p/w185$profilePath';

@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/media_item.dart';
+import '../navigation.dart';
 import '../services/app_state.dart';
+import '../services/moctale_service.dart';
 import '../services/tmdb_client.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/aurora_background.dart';
@@ -14,6 +16,7 @@ import '../widgets/remote_image.dart';
 import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/watchlist_button.dart';
+import 'person_screen.dart';
 import 'stream_sheet.dart';
 
 /// Details: a collapsing backdrop, metadata, trailer link, season/episode
@@ -248,6 +251,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           children: [for (final genre in item.genres) AuroraChip(label: genre, selected: false, onTap: null)],
                         ),
                       ],
+                      _MoctaleCard(title: item.title, year: item.year, type: item.type == MediaType.tv ? 'series' : 'movie'),
                       const SizedBox(height: 16),
                       Row(
                         children: [
@@ -423,7 +427,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
           separatorBuilder: (_, _) => const SizedBox(width: 14),
           itemBuilder: (context, index) {
             final member = _cast[index];
-            return SizedBox(
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: member.personId == null
+                  ? null
+                  : () => Navigator.of(context).push(prahaRoute(PersonScreen(personId: member.personId!, name: member.name))),
+              child: SizedBox(
               width: 76,
               child: Column(
                 children: [
@@ -455,6 +464,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     ),
                 ],
               ),
+            ),
             );
           },
         ),
@@ -607,6 +617,78 @@ class _EpisodeTile extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// The Moctale community meter for a title, fetched through the PRAHA relay.
+class _MoctaleCard extends StatefulWidget {
+  const _MoctaleCard({required this.title, required this.year, required this.type});
+  final String title;
+  final String year;
+  final String type;
+
+  @override
+  State<_MoctaleCard> createState() => _MoctaleCardState();
+}
+
+class _MoctaleCardState extends State<_MoctaleCard> {
+  MoctaleResult? _result;
+
+  @override
+  void initState() {
+    super.initState();
+    MoctaleService.fetch(title: widget.title, year: widget.year, type: widget.type).then((value) {
+      if (mounted && value != null) setState(() => _result = value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    if (result == null || (result.buckets.isEmpty && result.score == null)) return const SizedBox.shrink();
+    final colors = context.praha;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: GlassCard(
+        padding: const EdgeInsets.all(12),
+        radius: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.speed_rounded, size: 15, color: colors.accent),
+                const SizedBox(width: 6),
+                Text('Moctale meter', style: context.texts.labelMedium?.copyWith(fontSize: 11.5)),
+                const Spacer(),
+                if (result.score != null) RatingPill(value: result.score! / 10, compact: true),
+              ],
+            ),
+            if (result.buckets.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final bucket in result.buckets)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 74, child: Text(bucket.label, style: context.texts.bodySmall?.copyWith(fontSize: 10.5))),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(value: (bucket.percent / 100).clamp(0.0, 1.0), minHeight: 5, backgroundColor: colors.surfaceHigh, color: colors.accent),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      SizedBox(width: 34, child: Text('${bucket.percent.round()}%', textAlign: TextAlign.right, style: context.texts.bodySmall?.copyWith(fontSize: 10.5, color: colors.muted))),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }

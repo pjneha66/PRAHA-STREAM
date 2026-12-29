@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v4.1.0, preview)
+# PRAHA STREAM — Flutter (v5.0.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,6 +8,13 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed, and it stays the default download
 > and update target while this preview stabilises.
+>
+> Added in 5.0.0: **reading extras** (saved comics/manga reading list, chapter
+> order toggle, pinch-zoom pages in the extra reader), **person pages** from
+> cast chips (TMDB photo, birthday/place, bio and "Known for" credits), the
+> **Moctale community meter** on details through the relay, and the **native
+> downloads queue** in the Downloads screen (live progress with play,
+> pause/resume, share, export and remove actions).
 >
 > Ported in 4.1.0: **the plugin repository runtime and browser** — repo.json
 > plugin lists, scraper lists and Vega manifests are parsed by the full app's
