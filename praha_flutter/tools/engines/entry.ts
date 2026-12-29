@@ -58,7 +58,7 @@ import {
 } from '../../../services/ecosystems/sora';
 import {
   installSkyStreamPackage,
-  parseSkyStreamRepo,
+  loadSkyStreamRepo,
   skyStreamHome,
   skyStreamSearch,
   skyStreamStreams,
@@ -519,7 +519,7 @@ g.__PRAHA_ENGINES.ecoLoadRepo = async (rawUrl: string) => {
   // Each ecosystem's own parser; whatever it lists becomes install cards.
   if (url.includes('skystream') || url.endsWith('repo.json')) {
     try {
-      const entries = parseSkyStreamRepo(text, url);
+      const entries = await loadSkyStreamRepo(text, url, ecoFetchText);
       return { ecosystem: 'skystream', listings: ecoListings(entries as any[], 'skystream') };
     } catch (_) {
       // Not a SkyStream repo: try the others.

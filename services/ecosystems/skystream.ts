@@ -124,6 +124,72 @@ export function parseSkyStreamRepo(text: string, repoUrl: string): SkyStreamRepo
   return out;
 }
 
+/**
+ * A SkyStream repository in either shape: the older inline `plugins` array, or
+ * the official one today — `pluginLists` pointing at one or more `plugins.json`
+ * files (a bare array of entries, or wrapped in `{plugins}`). Each list is
+ * parsed against its own URL so a relative `.sky` path resolves in the folder
+ * that listed it. The fetcher is injectable so the shape can be tested without
+ * a network.
+ */
+export async function loadSkyStreamRepo(
+  text: string,
+  repoUrl: string,
+  fetchList: (url: string) => Promise<string> = (url) => fetchEcosystemScript(url),
+): Promise<SkyStreamRepoEntry[]> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('That link is not a SkyStream repository (its repo.json).');
+  }
+  const record = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  if (!record) throw new Error('That link is not a SkyStream repository (its repo.json).');
+  if (Array.isArray(record.plugins)) return parseSkyStreamRepo(text, repoUrl);
+  const lists = Array.isArray(record.pluginLists) ? record.pluginLists : [];
+  const base = repoUrl.split(/[?#]/)[0];
+  const folder = base.slice(0, base.lastIndexOf('/') + 1);
+  const urls: string[] = [];
+  for (const raw of lists) {
+    const ref = typeof raw === 'string'
+      ? raw.trim()
+      : (raw && typeof raw === 'object' && typeof (raw as Record<string, unknown>).url === 'string'
+        ? String((raw as Record<string, unknown>).url).trim()
+        : '');
+    if (!ref) continue;
+    let resolved = ref;
+    if (!/^https?:\/\//i.test(resolved)) {
+      try {
+        resolved = new URL(resolved, folder).toString();
+      } catch {
+        continue;
+      }
+    }
+    if (/^https?:\/\//i.test(resolved) && !urls.includes(resolved)) urls.push(resolved);
+  }
+  if (!urls.length) throw new Error('That file lists no SkyStream plugins.');
+  const out: SkyStreamRepoEntry[] = [];
+  const seen = new Set<string>();
+  for (const listUrl of urls) {
+    const listText = await fetchList(listUrl);
+    let listJson: unknown;
+    try {
+      listJson = JSON.parse(listText);
+    } catch {
+      throw new Error(`That plugin list is not JSON: ${listUrl}`);
+    }
+    const asPlugins = Array.isArray(listJson) ? JSON.stringify({ plugins: listJson }) : listText;
+    for (const entry of parseSkyStreamRepo(asPlugins, listUrl)) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      out.push(entry);
+      if (out.length >= 200) return out;
+    }
+  }
+  if (!out.length) throw new Error('That file lists no SkyStream plugins.');
+  return out;
+}
+
 /** A plugin.json manifest, verbatim to what the runtime reads. */
 export interface SkyStreamManifest {
   packageName: string;

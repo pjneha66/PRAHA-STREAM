@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v5.1.0, preview)
+# PRAHA STREAM — Flutter (v5.2.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,6 +8,15 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed, and it stays the default download
 > and update target while this preview stabilises.
+>
+> Added in 5.2.0: **SkyStream repositories in the official shape** — a
+> `repo.json` whose `pluginLists` point at one or more `plugins.json` files
+> (bare array or `{plugins}`) is followed, each list read against its own URL
+> so relative `.sky` paths resolve where they were listed; the older inline
+> `plugins` shape still reads as before. The fix lives in the shared parser, so
+> the Flutter app, the engine bundle and the React app all list the official
+> SkyStream repo again (verified live: 4 plugins listed, first one installed and
+> validated).
 >
 > Added in 5.1.0: **rule scrapers** (JSON-rule sources in the Extensions
 > family: paste a UniversalScraper config, browse its catalogs and search,

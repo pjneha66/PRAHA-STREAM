@@ -24,7 +24,7 @@ import {
   type SoraRepoEntry, type SoraSettingField,
 } from '../services/ecosystems/sora';
 import {
-  installSkyStreamPackage, parseSkyStreamRepo, unpackSkyArchive, validateSkyStream,
+  installSkyStreamPackage, loadSkyStreamRepo, unpackSkyArchive, validateSkyStream,
   type SkyStreamRepoEntry,
 } from '../services/ecosystems/skystream';
 import {
@@ -93,7 +93,7 @@ const EcosystemsPanel: React.FC<{ notify: (message: string) => void }> = ({ noti
       const text = await fetchText(repo.url);
       // Each ecosystem's own parser; whatever it lists becomes install cards.
       if (repo.url.includes('skystream') || repo.url.endsWith('repo.json')) {
-        const entries = parseSkyStreamRepo(text, repo.url);
+        const entries = await loadSkyStreamRepo(text, repo.url, fetchText);
         setListings(entries.map((entry: SkyStreamRepoEntry) => ({
           key: `skystream:${entry.id}`,
           name: entry.name,

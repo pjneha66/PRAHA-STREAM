@@ -21,7 +21,7 @@ import {
   installSoraModule, parseSoraManifest, parseSoraRepo, soraEpisodeList, soraModuleKind,
 } from '../services/ecosystems/sora';
 import {
-  installSkyStreamPackage, parseSkyStreamRepo, unpackSkyArchive, decodeMagic,
+  installSkyStreamPackage, loadSkyStreamRepo, parseSkyStreamRepo, unpackSkyArchive, decodeMagic,
 } from '../services/ecosystems/skystream';
 import { parseAnymexRepo } from '../services/ecosystems/anymex';
 import { bestTitleMatch, normaliseTitle } from '../services/ecosystems/streams';
@@ -163,6 +163,37 @@ describe('SkyStream repositories and packages', () => {
     expect(entries).toHaveLength(2);
     expect(entries[0].url).toBe('https://example.test/repo/ac.sky');
     expect(entries[1].version).toBe('3');
+  });
+
+  it('follows pluginLists to each plugins.json, resolving relative .sky links there', async () => {
+    const pluginsUrl = 'https://raw.example.test/repo/dist/plugins.json';
+    const fetched: string[] = [];
+    const entries = await loadSkyStreamRepo(JSON.stringify({
+      name: 'Stars',
+      manifestVersion: 1,
+      pluginLists: ['dist/plugins.json', 'https://other.example.test/more.json'],
+    }), 'https://raw.example.test/repo/repo.json', async (url) => {
+      fetched.push(url);
+      if (url === pluginsUrl) {
+        return JSON.stringify([
+          { packageName: 'dev.stars.one', name: 'One', url: 'one.sky', version: 12 },
+          { packageName: 'dev.stars.two', name: 'Two', url: 'https://cdn.example.test/two.sky' },
+        ]);
+      }
+      return JSON.stringify({ plugins: [{ packageName: 'dev.stars.one', name: 'One (dup)', url: 'dup.sky' }, { packageName: 'dev.stars.three', name: 'Three', url: 'three.sky' }] });
+    });
+    expect(fetched).toEqual([pluginsUrl, 'https://other.example.test/more.json']);
+    expect(entries.map((entry) => entry.id)).toEqual(['dev.stars.one', 'dev.stars.two', 'dev.stars.three']);
+    expect(entries[0].url).toBe('https://raw.example.test/repo/dist/one.sky');
+    expect(entries[2].url).toBe('https://other.example.test/three.sky');
+  });
+
+  it('still reads the older inline plugins shape', async () => {
+    const entries = await loadSkyStreamRepo(JSON.stringify({
+      plugins: [{ packageName: 'inline.one', name: 'Inline', url: 'inline.sky' }],
+    }), REPO_URL, async () => { throw new Error('no fetch expected'); });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].url).toBe('https://example.test/repo/inline.sky');
   });
 
   it('unpacks a .sky archive: shallowest plugin.js/plugin.json win', async () => {
