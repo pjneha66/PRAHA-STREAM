@@ -1,0 +1,138 @@
+import 'package:flutter/foundation.dart';
+
+/// A Stremio-compatible addon installed by the user. Only the manifest fields
+/// the app actually uses are kept; the raw URL stays the source of truth.
+@immutable
+class Addon {
+  final String manifestUrl;
+  final String baseUrl;
+  final String id;
+  final String name;
+  final String version;
+  final String description;
+  final List<String> types;
+  final List<String> resources;
+  final List<String> catalogs;
+  final String? logo;
+  final bool enabled;
+
+  const Addon({
+    required this.manifestUrl,
+    required this.baseUrl,
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.description,
+    required this.types,
+    required this.resources,
+    required this.catalogs,
+    this.logo,
+    this.enabled = true,
+  });
+
+  bool get supportsStreams => resources.contains('stream');
+  bool get supportsCatalog => resources.contains('catalog');
+
+  String get initial => name.isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
+
+  Addon copyWith({bool? enabled}) => Addon(
+        manifestUrl: manifestUrl,
+        baseUrl: baseUrl,
+        id: id,
+        name: name,
+        version: version,
+        description: description,
+        types: types,
+        resources: resources,
+        catalogs: catalogs,
+        logo: logo,
+        enabled: enabled ?? this.enabled,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'manifest_url': manifestUrl,
+        'base_url': baseUrl,
+        'id': id,
+        'name': name,
+        'version': version,
+        'description': description,
+        'types': types,
+        'resources': resources,
+        'catalogs': catalogs,
+        'logo': logo,
+        'enabled': enabled,
+      };
+
+  static Addon? tryFromJson(Map<String, dynamic> json) {
+    final manifestUrl = json['manifest_url'] as String?;
+    final id = json['id'] as String?;
+    final name = json['name'] as String?;
+    if (manifestUrl == null || id == null || name == null) return null;
+    return Addon(
+      manifestUrl: manifestUrl,
+      baseUrl: (json['base_url'] as String?) ?? manifestUrl.replaceAll(RegExp(r'/manifest\.json$'), ''),
+      id: id,
+      name: name,
+      version: (json['version'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      types: (json['types'] as List?)?.whereType<String>().toList() ?? const [],
+      resources: (json['resources'] as List?)?.whereType<String>().toList() ?? const [],
+      catalogs: (json['catalogs'] as List?)?.whereType<String>().toList() ?? const [],
+      logo: json['logo'] as String?,
+      enabled: (json['enabled'] as bool?) ?? true,
+    );
+  }
+}
+
+/// One playable source returned by a stream addon.
+@immutable
+class StreamSource {
+  final String addonName;
+  final String addonId;
+  final String? name;
+  final String? title;
+  final String? description;
+  final String? url;
+  final String? infoHash;
+  final Map<String, String> headers;
+
+  const StreamSource({
+    required this.addonName,
+    required this.addonId,
+    this.name,
+    this.title,
+    this.description,
+    this.url,
+    this.infoHash,
+    this.headers = const {},
+  });
+
+  bool get playable => url != null && url!.trim().isNotEmpty;
+
+  String get displayTitle {
+    final t = title?.trim() ?? '';
+    if (t.isNotEmpty) return t;
+    final n = name?.trim() ?? '';
+    if (n.isNotEmpty) return n;
+    return 'Stream';
+  }
+
+  /// Everything a ranking heuristic may inspect, joined once.
+  String get analysisText => [name ?? '', title ?? '', description ?? ''].join(' ').toLowerCase();
+}
+
+/// A channel parsed from an M3U playlist.
+@immutable
+class IptvChannel {
+  final String name;
+  final String url;
+  final String logo;
+  final String group;
+
+  const IptvChannel({
+    required this.name,
+    required this.url,
+    this.logo = '',
+    this.group = 'Ungrouped',
+  });
+}

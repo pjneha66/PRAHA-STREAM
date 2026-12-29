@@ -1,0 +1,385 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../navigation.dart';
+import '../services/app_state.dart';
+import '../services/tmdb_client.dart';
+import '../theme/praha_theme.dart';
+import '../widgets/glass.dart';
+import '../widgets/pressable.dart';
+import 'extensions_screen.dart';
+
+/// Settings: TMDB key, accent palette, motion, extensions, live TV playlists
+/// and the about block.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key, this.onOpenLiveTv});
+
+  final VoidCallback? onOpenLiveTv;
+
+  String _maskKey(String key) {
+    if (key.length <= 8) return '••••••';
+    return '${key.substring(0, 4)}••••${key.substring(key.length - 4)}';
+  }
+
+  Future<void> _editTmdbKey(BuildContext context, AppState app) async {
+    final controller = TextEditingController(text: app.settings.tmdbKey);
+    final result = await showDialog<({String key, bool disconnect})>(
+      context: context,
+      builder: (context) {
+        final colors = context.praha;
+        return Dialog(
+          backgroundColor: colors.surfaceHigh,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: colors.lineStrong)),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('TMDB API key', style: context.texts.titleLarge),
+                const SizedBox(height: 6),
+                Text('A free v3 key or v4 read token from themoviedb.org. It stays on this device.', style: context.texts.bodySmall),
+                const SizedBox(height: 14),
+                Container(
+                  decoration: BoxDecoration(
+                    color: colors.bgSoft,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.lineStrong),
+                  ),
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    obscureText: true,
+                    style: context.texts.bodyLarge?.copyWith(fontSize: 13.5),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                      hintText: 'Paste key…',
+                      hintStyle: context.texts.bodyMedium?.copyWith(color: colors.mutedDim, fontSize: 13),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    if (app.hasTmdb)
+                      Pressable(
+                        onTap: () => Navigator.of(context).pop((key: '', disconnect: true)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                          child: Text('Disconnect', style: context.texts.labelMedium?.copyWith(color: colors.danger)),
+                        ),
+                      ),
+                    const Spacer(),
+                    Pressable(
+                      onTap: () => Navigator.of(context).pop(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        child: Text('Cancel', style: context.texts.labelLarge?.copyWith(color: colors.muted)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GradientButton(
+                      label: 'Save key',
+                      height: 44,
+                      onTap: () => Navigator.of(context).pop((key: controller.text.trim(), disconnect: false)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null) return;
+    if (result.disconnect) {
+      await app.saveTmdbKey('');
+      return;
+    }
+    if (result.key.isEmpty) return;
+    try {
+      await app.saveTmdbKey(result.key);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('TMDB connected')));
+      }
+    } on TmdbException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not verify that key.')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final colors = context.praha;
+    final topInset = MediaQuery.paddingOf(context).top;
+    return ListView(
+      physics: const BouncingScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(PrahaSpace.pageH, topInset + 16, PrahaSpace.pageH, 120),
+      children: [
+        Text('Settings', style: context.texts.displayLarge?.copyWith(fontSize: 32)),
+        const SizedBox(height: 16),
+        GlassCard(
+          glow: true,
+          padding: const EdgeInsets.all(18),
+          radius: 26,
+          child: Row(
+            children: [
+              const PrahaMark(size: 52),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('PRAHA STREAM', style: context.texts.titleLarge?.copyWith(letterSpacing: 1.1, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text('Version $kAppVersion · Aurora UI', style: context.texts.bodySmall?.copyWith(color: colors.muted)),
+                    const SizedBox(height: 2),
+                    Text('Your world. Just press play.', style: context.texts.labelSmall?.copyWith(color: colors.accent, fontSize: 10.5)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        const SectionHeader(title: 'Metadata', caps: true),
+        GlassCard(
+          padding: EdgeInsets.zero,
+          radius: 20,
+          onTap: () => _editTmdbKey(context, app),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                _RowIcon(icon: Icons.key_rounded, active: app.hasTmdb),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('TMDB API key', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                      const SizedBox(height: 2),
+                      Text(
+                        app.hasTmdb ? 'Connected · ${_maskKey(app.settings.tmdbKey)}' : 'Not connected — tap to add your free key',
+                        style: context.texts.bodySmall?.copyWith(color: app.hasTmdb ? colors.success : colors.mutedDim, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        const SectionHeader(title: 'Appearance', caps: true),
+        GlassCard(
+          padding: const EdgeInsets.all(16),
+          radius: 22,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Accent palette', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 14,
+                runSpacing: 12,
+                children: [
+                  for (final palette in PrahaPalette.all)
+                    _PaletteSwatch(
+                      palette: palette,
+                      selected: app.settings.accentId == palette.id,
+                      onTap: () => app.setAccent(palette.id),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Divider(color: colors.line, height: 1),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  _RowIcon(icon: Icons.waves_rounded, active: app.settings.reduceMotion),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Reduce motion', style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                        const SizedBox(height: 2),
+                        Text('Calmer transitions and a still aurora.', style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11.5)),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: app.settings.reduceMotion,
+                    onChanged: app.setReduceMotion,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        const SectionHeader(title: 'Sources', caps: true),
+        GlassCard(
+          padding: EdgeInsets.zero,
+          radius: 20,
+          child: Column(
+            children: [
+              _LinkRow(
+                icon: Icons.extension_rounded,
+                title: 'Extensions',
+                subtitle: app.addons.isEmpty ? 'No addons installed' : '${app.addons.length} addon${app.addons.length == 1 ? '' : 's'} · Stremio protocol',
+                onTap: () => Navigator.of(context).push(prahaRoute(const ExtensionsScreen())),
+              ),
+              Divider(color: colors.line, height: 1, indent: 62),
+              _LinkRow(
+                icon: Icons.live_tv_rounded,
+                title: 'Live TV playlists',
+                subtitle: app.playlists.isEmpty ? 'No M3U playlist added' : '${app.playlists.length} playlist${app.playlists.length == 1 ? '' : 's'}',
+                onTap: onOpenLiveTv,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        const SectionHeader(title: 'About', caps: true),
+        GlassCard(
+          padding: EdgeInsets.zero,
+          radius: 20,
+          child: Column(
+            children: [
+              const _LinkRow(icon: Icons.info_outline_rounded, title: 'Version', subtitle: kAppVersion, onTap: null),
+              Divider(color: colors.line, height: 1, indent: 62),
+              _LinkRow(
+                icon: Icons.code_rounded,
+                title: 'Source on GitHub',
+                subtitle: 'pjneha66/PRAHA-STREAM',
+                onTap: () => launchUrl(Uri.parse('https://github.com/pjneha66/PRAHA-STREAM'), mode: LaunchMode.externalApplication),
+              ),
+              Divider(color: colors.line, height: 1, indent: 62),
+              const _LinkRow(icon: Icons.gavel_rounded, title: 'Licence', subtitle: 'GPL-3.0-only', onTap: null),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RowIcon extends StatelessWidget {
+  const _RowIcon({required this.icon, required this.active});
+
+  final IconData icon;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: active ? colors.accent.withValues(alpha: 0.16) : colors.surfaceHigher,
+        border: Border.all(color: active ? colors.accent.withValues(alpha: 0.35) : colors.line),
+      ),
+      child: Icon(icon, size: 19, color: active ? colors.accent : colors.muted),
+    );
+  }
+}
+
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({required this.icon, required this.title, required this.subtitle, required this.onTap});
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    final content = Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          _RowIcon(icon: icon, active: false),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: context.texts.titleSmall?.copyWith(fontSize: 13.5)),
+                const SizedBox(height: 2),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11.5)),
+              ],
+            ),
+          ),
+          if (onTap != null) Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Pressable(onTap: onTap, scale: 0.99, child: content);
+  }
+}
+
+class _PaletteSwatch extends StatelessWidget {
+  const _PaletteSwatch({required this.palette, required this.selected, required this.onTap});
+
+  final PrahaPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    return Pressable(
+      onTap: onTap,
+      scale: 0.9,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            width: 46,
+            height: 46,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: selected ? palette.accent : colors.lineStrong, width: selected ? 2.5 : 1),
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: palette.gradient,
+                boxShadow: selected ? [BoxShadow(color: palette.accent.withValues(alpha: 0.45), blurRadius: 16)] : null,
+              ),
+              child: selected ? Icon(Icons.check_rounded, color: palette.ink, size: 20) : null,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            palette.name,
+            style: context.texts.labelSmall?.copyWith(
+              color: selected ? colors.text : colors.mutedDim,
+              fontSize: 10,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

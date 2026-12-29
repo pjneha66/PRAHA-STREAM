@@ -1,0 +1,63 @@
+# PRAHA STREAM — Flutter (v3.0.0)
+
+A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
+Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
+build signed with the release key installs straight over the old Capacitor app.
+
+## What is in 3.0.0
+
+- **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
+  typography, springy press feedback, staggered reveals, hero transitions and a
+  floating glass navigation bar that becomes a side rail on tablets/TVs.
+- **Five accent palettes** — Aurora, Gold, Jade, Rose, Arctic — switchable live
+  in Settings, plus a Reduce motion switch.
+- **Home** — TMDB spotlight carousel (auto-advancing, with Ken Burns zoom),
+  Trending / Popular / Top rated rows, and a "Because you watched" row built
+  from local progress.
+- **Aurora Pick** (unique) — a mood picker: type, time available and genre go
+  in; one well-rated title comes out, with a glowing spin before the reveal.
+- **Discover** — live TMDB multi-search (debounced), type + genre filters,
+  search history, trending grid, one row per title.
+- **Details** — collapsing backdrop header, metadata, genres, expandable
+  storyline, trailer link (YouTube), cast, similar titles, season/episode
+  browser with per-episode ratings and air dates.
+- **Sources** — Stremio addon protocol: every enabled addon is asked in
+  parallel, results merged and ranked best-first (resolution, seeders, size,
+  debrid cache, CAM penalty, playable before torrent-only).
+- **Player** — video_player under a custom glass control layer: double-tap ±10 s,
+  drag seek bar with buffered track, speed 0.5–2×, fit/fill, vertical-drag
+  volume HUD, auto-hiding controls, immersive landscape, resume from saved
+  progress, and **automatic next-source fallback** when a source fails.
+- **Live TV** — add M3U/M3U8 playlists (with iptv-org suggestions), grouped
+  channel list with search, per-playlist management, plays in the player.
+- **Library** — Continue watching with progress bars and Watchlist grid,
+  stored on device (long-press a poster to remove).
+- **Extensions** — install Stremio addons by URL or from suggestions
+  (Cinemeta, Torrentio, OpenSubtitles v3), toggle and remove them.
+- **Settings** — TMDB key (v3 key or v4 read token, validated before saving),
+  accent palette, reduce motion, extensions, playlists, about.
+
+## What is not in 3.0.0 (still on the roadmap from FlockPlay / PrahaPlay)
+
+Torrent/debrid engine, Manga/Novels/Books/Comics readers, YouTube/Tube tab,
+music player, profiles, trackers (Trakt/Simkl/AniList), subtitle styling and
+downloads. The architecture (pure services + ChangeNotifier state) leaves room
+for each of them.
+
+## Build
+
+```bash
+cd praha_flutter
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release            # app-release.apk (universal)
+flutter build apk --release --split-per-abi
+```
+
+Release signing reads the same environment variables as the Capacitor build:
+`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`. Without them a local build falls back to the debug key.
+
+Tag `flutter-v*` triggers `.github/workflows/flutter-release.yml`, which
+analyses, tests, builds the signed APKs and publishes the GitHub release.

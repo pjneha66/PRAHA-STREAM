@@ -1,0 +1,126 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:praha_stream/models/addon.dart';
+import 'package:praha_stream/models/media_item.dart';
+import 'package:praha_stream/services/app_state.dart';
+import 'package:praha_stream/theme/praha_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _movie = MediaItem(id: 1, type: MediaType.movie, title: 'Film One', overview: 'Plot');
+const _series = MediaItem(id: 2, type: MediaType.tv, title: 'Show Two', overview: 'Plot');
+
+Addon addon() => const Addon(
+      manifestUrl: 'https://addon.example/manifest.json',
+      baseUrl: 'https://addon.example',
+      id: 'test',
+      name: 'Test Addon',
+      version: '1.0.0',
+      description: '',
+      types: ['movie'],
+      resources: ['stream'],
+      catalogs: [],
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<AppState> fresh([Map<String, Object> initial = const {}]) async {
+    SharedPreferences.setMockInitialValues(initial);
+    return AppState.fromPrefs(await SharedPreferences.getInstance());
+  }
+
+  test('watchlist toggles, persists and survives a reload', () async {
+    final state = await fresh();
+    expect(state.isInWatchlist(_movie), isFalse);
+    expect(state.toggleWatchlist(_movie), isTrue);
+    expect(state.isInWatchlist(_movie), isTrue);
+    expect(state.watchlist.single.title, 'Film One');
+
+    final reloaded = AppState.fromPrefs(await SharedPreferences.getInstance());
+    expect(reloaded.isInWatchlist(_movie), isTrue);
+
+    expect(reloaded.toggleWatchlist(_movie), isFalse);
+    expect(reloaded.watchlist, isEmpty);
+    reloaded.removeFromWatchlist(_series); // a no-op that must not throw
+    expect(reloaded.watchlist, isEmpty);
+  });
+
+  test('progress ignores tiny positions, keeps watchable ones and drops finished ones', () async {
+    final state = await fresh();
+    state.saveProgress(_movie, 2, 1000);
+    expect(state.progressFor(_movie), isNull);
+    state.saveProgress(_movie, 120, 1000);
+    expect(state.progressFor(_movie), isNotNull);
+    expect(state.continueWatching, hasLength(1));
+    state.saveProgress(_series, 600, 1000, episodeLabel: 'S1 · E2');
+    expect(state.continueWatching.first.media.title, 'Show Two');
+
+    state.saveProgress(_movie, 990, 1000);
+    expect(state.progressFor(_movie), isNull);
+    expect(state.continueWatching.map((e) => e.media.title).toList(), ['Show Two']);
+  });
+
+  test('search history dedupes, keeps the newest first and caps at ten', () async {
+    final state = await fresh();
+    for (var i = 0; i < 12; i++) {
+      state.addSearchTerm('term $i');
+    }
+    expect(state.searchHistory, hasLength(10));
+    expect(state.searchHistory.first, 'term 11');
+    state.addSearchTerm('term 5');
+    expect(state.searchHistory.first, 'term 5');
+    expect(state.searchHistory.where((t) => t == 'term 5'), hasLength(1));
+    state.clearSearchHistory();
+    expect(state.searchHistory, isEmpty);
+  });
+
+  test('settings persist: accent and reduce motion', () async {
+    final state = await fresh();
+    state.setAccent('gold');
+    state.setReduceMotion(true);
+    expect(state.settings.palette.id, 'gold');
+    expect(PrahaMotion.reduceMotion, isTrue);
+    final reloaded = AppState.fromPrefs(await SharedPreferences.getInstance());
+    expect(reloaded.settings.accentId, 'gold');
+    expect(reloaded.settings.reduceMotion, isTrue);
+    expect(reloaded.settings.palette.name, 'Gold');
+  });
+
+  test('addons add, update, toggle and remove', () async {
+    final state = await fresh();
+    state.addAddon(addon());
+    expect(state.addons, hasLength(1));
+    expect(state.hasAddon('https://addon.example/manifest.json'), isTrue);
+    state.updateAddon(state.addons.single.copyWith(enabled: false));
+    expect(state.addons.single.enabled, isFalse);
+    state.addAddon(addon());
+    expect(state.addons, hasLength(1));
+    expect(state.addons.single.enabled, isTrue);
+    state.removeAddon('https://addon.example/manifest.json');
+    expect(state.addons, isEmpty);
+  });
+
+  test('playlists ignore duplicates and can be removed', () async {
+    final state = await fresh();
+    state.addPlaylist('https://example.com/list.m3u');
+    state.addPlaylist('https://example.com/list.m3u');
+    state.addPlaylist('   ');
+    expect(state.playlists, ['https://example.com/list.m3u']);
+    state.removePlaylist('https://example.com/list.m3u');
+    expect(state.playlists, isEmpty);
+  });
+
+  test('every palette builds a theme that carries its accent colours', () {
+    for (final palette in PrahaPalette.all) {
+      final theme = PrahaTheme.build(palette);
+      final colors = theme.extension<PrahaColors>();
+      expect(colors, isNotNull);
+      expect(colors!.accent, palette.accent);
+      expect(colors.accentAlt, palette.accentAlt);
+      expect(PrahaPalette.byId('missing'), PrahaPalette.aurora);
+    }
+  });
+
+  test('kAppVersion and the package version agree in the manifest format', () {
+    expect(kAppVersion, matches(RegExp(r'^\d+\.\d+\.\d+$')));
+  });
+}

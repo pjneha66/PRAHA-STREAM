@@ -1,0 +1,139 @@
+name: Flutter Android Build & Release
+
+on:
+  push:
+    tags:
+      - 'flutter-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-flutter-apk:
+    name: Build, test & release the Flutter APK
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android licences and install platform tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: Check tag matches pubspec version
+        if: startsWith(github.ref, 'refs/tags/flutter-v')
+        working-directory: praha_flutter
+        run: |
+          tag_version="${GITHUB_REF_NAME#flutter-v}"
+          pub_version="$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')"
+          echo "tag=$tag_version pubspec=$pub_version"
+          test "$tag_version" = "$pub_version"
+
+      - name: Prepare release signing keystore
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are missing. Refusing to publish a debug-signed APK."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/praha-signing"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/praha-signing/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/praha-signing/release.keystore" >> "$GITHUB_ENV"
+          ls -l "$RUNNER_TEMP/praha-signing/release.keystore"
+
+      - name: Install Flutter dependencies
+        working-directory: praha_flutter
+        run: flutter pub get
+
+      - name: Analyse
+        working-directory: praha_flutter
+        run: flutter analyze
+
+      - name: Test
+        working-directory: praha_flutter
+        run: flutter test
+
+      - name: Build release APKs (universal + per ABI)
+        working-directory: praha_flutter
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/praha-signing/release.keystore
+        run: |
+          flutter build apk --release
+          flutter build apk --release --split-per-abi
+          version="$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')"
+          mkdir -p dist-apk
+          cp build/app/outputs/flutter-apk/app-release.apk "dist-apk/praha-stream-v${version}-universal.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist-apk/praha-stream-v${version}-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist-apk/praha-stream-v${version}-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk "dist-apk/praha-stream-v${version}-x86_64.apk"
+          ls -lh dist-apk/
+
+      - name: Assert APKs are release-signed
+        working-directory: praha_flutter
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          for apk in dist-apk/praha-stream-v*.apk; do
+            certs=$("$APKSIGNER" verify --print-certs "$apk" 2>&1)
+            if ! printf '%s' "$certs" | grep -q "V2 Signer"; then
+              echo "::error::$apk is not V2-signed."
+              exit 1
+            fi
+            if printf '%s' "$certs" | grep -qi "CN=Android Debug"; then
+              echo "::error::$apk is signed with the debug key."
+              exit 1
+            fi
+            printf '%s\n' "$certs" | grep -E "certificate (DN|SHA-256)"
+          done
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: praha-stream-flutter-apk
+          path: praha_flutter/dist-apk/*.apk
+          retention-days: 30
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/flutter-v')
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PRAHA STREAM ${{ github.ref_name }} — Flutter rewrite
+          body: |
+            PRAHA STREAM v3.0.0 — the Flutter rewrite with the new **Aurora** UI.
+
+            - Aurora UI: animated glow, glass surfaces, Manrope, hero transitions, five accent palettes
+            - Home spotlight + TMDB rows, "Because you watched", **Aurora Pick** mood picker
+            - Discover search with type/genre filters and history
+            - Details with trailer, cast, similar titles, seasons & episodes with ratings
+            - Stremio addon sources ranked best-first, player with auto-fallback to the next source, speed, fit/fill, resume
+            - Live TV M3U playlists, Library (continue watching + watchlist), Extensions, Settings
+
+            Same app id as PRAHA STREAM 2.x: signed with the release key it installs as an update.
+          files: praha_flutter/dist-apk/*.apk
+          draft: false
+          prerelease: false
+          generate_release_notes: true
