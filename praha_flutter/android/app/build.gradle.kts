@@ -8,15 +8,17 @@ plugins {
 // The same four variables the Capacitor build uses (ANDROID_KEYSTORE_PATH,
 // ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) let the
 // Flutter APK install over previous PRAHA releases when the same key is used.
-val keystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")
-val keystorePassword: String? = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-val keyAlias: String? = System.getenv("ANDROID_KEY_ALIAS")
-val keyPassword: String? = System.getenv("ANDROID_KEY_PASSWORD")
-val hasReleaseSigning = !keystorePassword.isNullOrEmpty() &&
-    !keyAlias.isNullOrEmpty() &&
-    !keyPassword.isNullOrEmpty() &&
-    keystorePath != null &&
-    file(keystorePath).exists()
+// Named with an Env suffix: inside the signingConfigs block the bare names
+// would resolve to SigningConfig's own properties and self-assign null.
+val keystorePathEnv: String? = System.getenv("ANDROID_KEYSTORE_PATH")
+val storePasswordEnv: String? = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val keyAliasEnv: String? = System.getenv("ANDROID_KEY_ALIAS")
+val keyPasswordEnv: String? = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = !storePasswordEnv.isNullOrEmpty() &&
+    !keyAliasEnv.isNullOrEmpty() &&
+    !keyPasswordEnv.isNullOrEmpty() &&
+    keystorePathEnv != null &&
+    file(keystorePathEnv).exists()
 
 android {
     namespace = "com.praha.stream"
@@ -39,10 +41,10 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(keystorePath!!)
-                storePassword = keystorePassword
-                this.keyAlias = keyAlias
-                this.keyPassword = keyPassword
+                storeFile = file(keystorePathEnv!!)
+                storePassword = storePasswordEnv
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
             }
         }
     }
