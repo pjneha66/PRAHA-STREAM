@@ -16,6 +16,18 @@ allprojects {
             }
             filter { includeModule("edde746", "mpv-android") }
         }
+        // sherpa-onnx (Piper voice packs) ships its AAR the same way.
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    name = "sherpa-onnx-release"
+                    url = uri("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8")
+                    patternLayout { artifact("[artifact]-[revision].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("k2-fsa", "sherpa-onnx") }
+        }
     }
 }
 

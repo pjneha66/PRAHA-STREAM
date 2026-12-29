@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/hikari_service.dart';
+import '../services/network_tools_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -772,6 +773,46 @@ class _HikariDetailScreenState extends State<HikariDetailScreen> {
     }
   }
 
+  Future<void> _download(Map<String, dynamic>? episode, String label) async {
+    if (_busyLabel != null) return;
+    setState(() => _busyLabel = 'download:$label');
+    try {
+      final rows = await HikariService.rawStreams(_key, widget.media, episode);
+      if (!mounted) return;
+      final streams = HikariService.toStreams('${widget.provider['name'] ?? 'Hikari'}', rows);
+      final httpStreams = streams.where((stream) => stream.url != null && stream.url!.startsWith('http')).toList();
+      if (httpStreams.isEmpty) {
+        setState(() => _busyLabel = null);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No downloadable stream was listed for that episode.')));
+        return;
+      }
+      final mediaTitle = '${_details?['media'] is Map ? (_details!['media'] as Map)['title'] ?? widget.media['title'] : widget.media['title']}';
+      final title = '$mediaTitle $label'.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final stream = httpStreams.first;
+      final isHls = RegExp(r'\.m3u8', caseSensitive: false).hasMatch(Uri.parse(stream.url!).path) ||
+          (stream.format ?? '').toLowerCase() == 'hls';
+      final id = await NetworkToolsService.queueDownload({
+        'url': stream.url,
+        'title': title,
+        'headers': stream.headers,
+        'hls': isHls,
+        'height': 0,
+        'export': false,
+      });
+      if (!mounted) return;
+      setState(() => _busyLabel = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(id.isEmpty ? 'That stream could not be queued for download.' : 'Background download queued — run on the native engine.'),
+      ));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busyLabel = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error is NativeBridgeException ? error.message : 'The download could not be queued.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.praha;
@@ -868,6 +909,11 @@ class _HikariDetailScreenState extends State<HikariDetailScreen> {
                                     Icon(Icons.play_circle_outline_rounded, size: 18, color: colors.accent),
                                     const SizedBox(width: 10),
                                     Expanded(child: Text(_busyLabel ?? 'Play', style: context.texts.titleSmall?.copyWith(fontSize: 13))),
+                                    IconButton(
+                                      icon: Icon(Icons.download_rounded, size: 18, color: colors.muted),
+                                      tooltip: 'Download',
+                                      onPressed: _busyLabel == null ? () => _download(null, 'Movie') : null,
+                                    ),
                                     Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
                                   ],
                                 ),
@@ -896,8 +942,16 @@ class _HikariDetailScreenState extends State<HikariDetailScreen> {
                                         ),
                                         if (_busyLabel == 'S${episode['season'] ?? 1} · E${episode['number'] ?? '?'}')
                                           const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                                        else
+                                        else ...[
+                                          IconButton(
+                                            icon: Icon(Icons.download_rounded, size: 17, color: colors.muted),
+                                            tooltip: 'Download',
+                                            onPressed: _busyLabel == null
+                                                ? () => _download(episode, 'S${episode['season'] ?? 1}E${episode['number'] ?? '?'}')
+                                                : null,
+                                          ),
                                           Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
+                                        ],
                                       ],
                                     ),
                                   ),

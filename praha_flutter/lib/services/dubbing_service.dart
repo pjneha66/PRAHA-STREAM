@@ -281,4 +281,37 @@ class DubTts {
       return null;
     }
   }
+
+  /// Languages that ship a downloadable Piper voice pack (English, Hindi).
+  static const List<String> piperLanguages = ['en', 'hi'];
+
+  static Future<bool> piperReady(String language) async {
+    try {
+      return await _channel.invokeMethod<bool>('piperReady', {'language': language}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> piperInstall(String language) async {
+    try {
+      return await _channel.invokeMethod<bool>('piperInstall', {'language': language}) ?? false;
+    } catch (error) {
+      throw DubException(error.toString().replaceFirst(RegExp(r'^PlatformException\([^,]*,\s*'), '').replaceFirst(RegExp(r',.*$'), ''));
+    }
+  }
+
+  /// Piper's offline voice for [text], returned as WAV bytes.
+  static Future<List<int>?> piperVoice(String text, String language) async {
+    try {
+      final encoded = await _channel.invokeMethod<String>('piperVoice', {
+        'text': text.length > 420 ? text.substring(0, 420) : text,
+        'language': language,
+      });
+      if (encoded == null || encoded.isEmpty) return null;
+      return base64Decode(encoded);
+    } catch (_) {
+      return null;
+    }
+  }
 }

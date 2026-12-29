@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../models/media_item.dart';
+import '../services/network_tools_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 
@@ -117,6 +118,22 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
                     iconSize: 18,
                     tooltip: 'Open in browser',
                     onTap: _openExternally,
+                  ),
+                  const SizedBox(width: 6),
+                  GlassIconButton(
+                    icon: Icons.shield_rounded,
+                    size: 38,
+                    iconSize: 18,
+                    tooltip: 'Protected player',
+                    onTap: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final opened = await NetworkToolsService.openProtectedEmbed(widget.url);
+                      if (!opened) {
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('The protected player is available on Android with an HTTPS embed URL.')),
+                        );
+                      }
+                    },
                   ),
                 ],
               ),

@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../navigation.dart';
 import '../services/archive_service.dart';
 import '../services/epub_service.dart';
+import '../services/network_tools_service.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -358,6 +359,20 @@ class _ArchiveBookScreenState extends State<ArchiveBookScreen> {
                   GlassIconButton(icon: Icons.arrow_back_rounded, onTap: () => Navigator.of(context).maybePop(), tooltip: 'Back'),
                   const SizedBox(width: 12),
                   Expanded(child: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.texts.titleLarge?.copyWith(fontSize: 18))),
+                  if (identifier != null)
+                    GlassIconButton(
+                      icon: Icons.shield_rounded,
+                      tooltip: 'Protected reader',
+                      onTap: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final opened = await NetworkToolsService.openArchiveLoan(ArchiveService.detailsUrl(identifier));
+                        if (!opened) {
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('The protected archive reader is available on Android.')),
+                          );
+                        }
+                      },
+                    ),
                   if (identifier != null)
                     GlassIconButton(
                       icon: Icons.open_in_new_rounded,

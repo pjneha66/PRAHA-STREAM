@@ -89,8 +89,22 @@ val syncTorrBinary = tasks.register<Copy>("syncTorrBinary") {
     into(rootProject.file("build/app/torrJni"))
 }
 
+// TDLib (Telegram account) ships as arm-only native libraries, like the full app.
+val telegramAbis = listOf("arm64-v8a", "armeabi-v7a")
+val syncTelegramLibs = tasks.register<Copy>("syncTelegramLibs") {
+    val sourceRoot = rootProject.file("../../android/app/src/main/jniLibs")
+    telegramAbis.forEach { abi ->
+        listOf("libtdjni.so", "libcryptox.so", "libsslx.so").forEach { name ->
+            from("$sourceRoot/$abi/$name") {
+                into(abi)
+            }
+        }
+    }
+    into(rootProject.file("build/app/torrJni"))
+}
+
 tasks.named("preBuild") {
-    dependsOn(syncTorrBinary)
+    dependsOn(syncTorrBinary, syncTelegramLibs)
 }
 
 kotlin {
@@ -111,6 +125,17 @@ dependencies {
     // ── Playback engine 2: mpv ──
     // libmpv + FFmpeg + libass + libdovi, statically linked into libmpv.so.
     implementation("edde746:mpv-android:d633bbc71269@aar")
+    // ── Piper voice packs (Dub Studio) ──
+    implementation("k2-fsa:sherpa-onnx:1.13.8@aar")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    // ── Media3 playback for the Telegram account bridge ──
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    implementation("androidx.media3:media3-common:1.11.1")
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("com.github.junrar:junrar:8.1.2")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.annotation:annotation:1.10.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")

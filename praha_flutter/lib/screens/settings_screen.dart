@@ -11,6 +11,7 @@ import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
 import 'extensions_screen.dart';
 import 'jellyfin_screen.dart';
+import 'network_tools_screen.dart';
 import 'profiles_screen.dart';
 import 'source_settings_screen.dart';
 import 'sync_backup_screen.dart';
@@ -452,6 +453,13 @@ class SettingsScreen extends StatelessWidget {
                     title: 'Jellyfin server',
                     subtitle: 'Sign in and play your own library',
                     onTap: () => Navigator.of(context).push(prahaRoute(const JellyfinScreen())),
+                  ),
+                  Divider(color: colors.line, height: 1, indent: 62),
+                  _LinkRow(
+                    icon: Icons.vpn_lock_rounded,
+                    title: 'Network, DNS & VPN',
+                    subtitle: 'Encrypted DNS, DNS-only VPN, stream proxy',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const NetworkToolsScreen())),
                   ),
                   Divider(color: colors.line, height: 1, indent: 62),
                   _LinkRow(

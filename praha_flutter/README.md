@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.9.0, preview)
+# PRAHA STREAM — Flutter (v4.0.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,6 +8,18 @@ build signed with the release key installs straight over the old Capacitor app.
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed, and it stays the default download
 > and update target while this preview stabilises.
+>
+> Ported in 4.0.0: the remaining native stack. **Piper voice packs** for Dub
+> Studio (sherpa-onnx AAR, downloadable English/Hindi voices with checksum
+> verification, install and offline synthesis). **Telegram account** sign-in and
+> chat video streaming through TDLib (API ID/hash, phone/code/password login,
+> chats, channel browsing, search, older-videos paging and playback through the
+> native TdDataSource ExoPlayer dialog). **DNS-only VPN**, encrypted **DNS**
+> (Cloudflare/Google/AdGuard/Quad9 with system fallback), the **loopback stream
+> proxy** and the **protected embed/reader activity** (unprivileged WebView with
+> the host blocklist, archive-loan and book readers). The full **native
+> multi-connection download engine** with its foreground service and queue is
+> bundled and wired to a download action on Hikari episodes/movies.
 >
 > Ported in 3.9.0: **lock-screen controls, picture-in-picture and Google
 > voice**. The player now drives an Android media session through a foreground
@@ -157,9 +169,10 @@ build signed with the release key installs straight over the old Capacitor app.
 The port list is complete: film/PlayTorrio scrapers and debrid, embeds, Flow,
 Jellyfin, every comic/manga/novel/book/EPUB/Archive source, subtitles and
 player extras, sync/backup/updates, CloudStream/Hikari/Nuvio, Dub Studio,
-profiles/PIN, Downloads, TorrServer, Media3 and mpv. Native-only gaps left for a
-future pass: TDLib Telegram accounts, the Vega/JS plugin runtime browser, the
-DNS VPN/protected-embed activities and the Media3 plugin's audio processors.
+profiles/PIN, Downloads, TorrServer, Media3 and mpv. Remaining differences for a
+future pass: the Vega/JS plugin repository runtime browser and the Media3
+plugin's audio processors/buffer tuning (Flutter's player uses video_player's
+own ExoPlayer).
 
 ## Build
 

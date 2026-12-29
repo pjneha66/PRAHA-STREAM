@@ -3,6 +3,8 @@ package com.praha.stream
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.util.Rational
@@ -13,6 +15,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetAddress
 import java.util.Locale
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -23,6 +26,9 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     private var ttsReady = false
     private var pendingSpeak: Triple<String, String, Double>? = null
     private var nowPlayingChannel: MethodChannel? = null
+    private val streamProxy = PrahaStreamProxy()
+    private var pendingVpnDns: String? = null
+    private val videoDownloads: VideoDownloads by lazy { VideoDownloads(this) }
 
     private val nativeExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
         4, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>(64)
@@ -31,6 +37,101 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         com.lagradost.cloudstream3.CommonActivity.activity = this
+        streamProxy.start()
+    }
+
+    private fun startDnsVpn(dnsServer: String?) {
+        try {
+            val intent = Intent(this, PrahaDnsVpnService::class.java)
+            intent.action = PrahaDnsVpnService.ACTION_START
+            intent.putExtra(PrahaDnsVpnService.EXTRA_DNS, if (dnsServer.isNullOrEmpty()) "1.1.1.1" else dnsServer)
+            startService(intent)
+        } catch (_: Exception) {
+            // Service start refused; getVpnStatus() keeps reporting false.
+        }
+    }
+
+    private fun stopDnsVpn() {
+        try {
+            val intent = Intent(this, PrahaDnsVpnService::class.java)
+            intent.action = PrahaDnsVpnService.ACTION_STOP
+            startService(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun setVpnEnabled(enabled: Boolean, dnsServer: String): Boolean {
+        if (!enabled) {
+            stopDnsVpn()
+            return false
+        }
+        val consent = VpnService.prepare(this)
+        if (consent == null) {
+            startDnsVpn(dnsServer)
+            return PrahaDnsVpnService.isActive()
+        }
+        pendingVpnDns = if (dnsServer.isEmpty()) "1.1.1.1" else dnsServer
+        startActivityForResult(consent, VPN_CONSENT_REQUEST)
+        return false
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == VPN_CONSENT_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                startDnsVpn(pendingVpnDns)
+            }
+            pendingVpnDns = null
+        }
+    }
+
+    private fun openProtectedEmbed(url: String): Boolean {
+        return try {
+            if (url.isEmpty() || url.length > 4096 || !EmbedBlocklist.isPublicHttps(Uri.parse(url))) return false
+            val intent = Intent(this, ProtectedEmbedActivity::class.java)
+            intent.putExtra(ProtectedEmbedActivity.EXTRA_URL, url)
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openReaderFile(url: String): Boolean {
+        return try {
+            if (url.isEmpty() || url.length > 4096 || !EmbedBlocklist.isPublicHttps(Uri.parse(url))) return false
+            startActivity(
+                Intent(this, ProtectedEmbedActivity::class.java)
+                    .putExtra(ProtectedEmbedActivity.EXTRA_URL, url)
+                    .putExtra(ProtectedEmbedActivity.EXTRA_DIRECT_BOOK, true)
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openArchiveLoan(url: String): Boolean {
+        return try {
+            if (url.isEmpty() || url.length > 4096 || !ProtectedEmbedActivity.isArchiveItem(Uri.parse(url))) return false
+            startActivity(
+                Intent(this, ProtectedEmbedActivity::class.java)
+                    .putExtra(ProtectedEmbedActivity.EXTRA_URL, url)
+                    .putExtra(ProtectedEmbedActivity.EXTRA_ARCHIVE_LOAN, true)
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isAllowedRemoteUrl(raw: String): Boolean {
+        return try {
+            val uri = Uri.parse(raw)
+            (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrEmpty()
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun ensureTts() {
@@ -134,7 +235,54 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                 null
             }
             "torrStatus" -> com.praha.stream.torr.TorrServerHost.status().toString()
+            "telegramAccountStatus", "telegramAccountCredentials", "telegramAccountAuth",
+            "telegramAccountVideos", "telegramAccountPlay" ->
+                com.praha.stream.telegram.TelegramAccountBridge.dispatch(this, method, JSONArray(args))
+            "getProxyPort" -> streamProxy.port
+            "proxyStreamUrl" -> if (isAllowedRemoteUrl(str(0))) streamProxy.buildProxyUrl(str(0), str(1)) else ""
+            "configureAppDns" -> AppDns.configure(str(0).ifEmpty { "system" }, bool(1, true))
+            "checkAppDns" -> AppDns.probe(str(0).ifEmpty { "system" })
+            "setVpnEnabled" -> setVpnEnabled(bool(0, false), str(1))
+            "getVpnStatus" -> PrahaDnsVpnService.isActive()
+            "openProtectedEmbed" -> openProtectedEmbed(str(0))
+            "openReaderFile" -> openReaderFile(str(0))
+            "openArchiveLoan" -> openArchiveLoan(str(0))
+            "queueHikariDownload" -> com.praha.stream.download.DownloadBridge.enqueue(this, str(0))
+            "hikariDownloads" -> com.praha.stream.download.DownloadBridge.rows(this)
+            "videoDownloadStatus" -> {
+                val id = str(0)
+                if (id.startsWith("hikari-")) com.praha.stream.download.DownloadBridge.status(this, id)
+                else videoDownloads.status(id.toLongOrNull() ?: -1L)
+            }
+            "videoDownloadAction" -> {
+                val id = str(0)
+                if (id.startsWith("hikari-")) com.praha.stream.download.DownloadBridge.action(this, id, str(1))
+                else videoDownloads.perform(id.toLongOrNull() ?: -1L, str(1))
+            }
             else -> throw IllegalArgumentException("Unknown native method: $method")
+        }
+    }
+
+    companion object {
+        private const val VPN_CONSENT_REQUEST = 4242
+
+        /** This device, its network, and the addresses that only exist inside one. */
+        @JvmStatic
+        fun isPrivateAddress(address: InetAddress?): Boolean {
+            if (address == null) return true
+            if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+                address.isSiteLocalAddress || address.isMulticastAddress
+            ) return true
+            val bytes = address.address ?: return false
+            if (bytes.size == 4) {
+                val a = bytes[0].toInt() and 0xff
+                val b = bytes[1].toInt() and 0xff
+                if (a == 0) return true
+                if (a == 172 && b in 16..31) return true
+                if (a == 100 && b in 64..127) return true
+                if (a >= 224) return true
+            }
+            return false
         }
     }
 
@@ -171,6 +319,42 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
                         } catch (t: Throwable) {
                             val message = t.cause?.message ?: t.message ?: "Google voice failed"
                             runOnUiThread { result.error("dub_voice", message, null) }
+                        }
+                    }
+                }
+                "piperReady" -> {
+                    val language = call.argument<String>("language") ?: "en"
+                    nativeExecutor.execute {
+                        try {
+                            val ready = com.praha.stream.dub.PiperDubVoice.ready(applicationContext, language)
+                            runOnUiThread { result.success(ready) }
+                        } catch (t: Throwable) {
+                            runOnUiThread { result.success(false) }
+                        }
+                    }
+                }
+                "piperInstall" -> {
+                    val language = call.argument<String>("language") ?: "en"
+                    nativeExecutor.execute {
+                        try {
+                            val ok = com.praha.stream.dub.PiperDubVoice.install(applicationContext, language)
+                            runOnUiThread { result.success(ok) }
+                        } catch (t: Throwable) {
+                            val message = t.cause?.message ?: t.message ?: "Piper voice install failed"
+                            runOnUiThread { result.error("dub_piper", message, null) }
+                        }
+                    }
+                }
+                "piperVoice" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val language = call.argument<String>("language") ?: "en"
+                    nativeExecutor.execute {
+                        try {
+                            val encoded = com.praha.stream.dub.PiperDubVoice.synthesize(applicationContext, text, language)
+                            runOnUiThread { result.success(encoded) }
+                        } catch (t: Throwable) {
+                            val message = t.cause?.message ?: t.message ?: "Piper could not speak this cue"
+                            runOnUiThread { result.error("dub_piper", message, null) }
                         }
                     }
                 }
@@ -332,6 +516,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         PrahaNowPlayingService.listener = null
         PrahaNowPlayingService.hide(this)
         nowPlayingChannel = null
+        streamProxy.stop()
         super.onDestroy()
     }
 }

@@ -11,6 +11,7 @@ import '../widgets/remote_image.dart';
 import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import 'player_screen.dart';
+import 'telegram_account_panel.dart';
 
 /// Telegram — public channel video previews from t.me: paste `@channel` or a
 /// t.me link, browse its videos and play one in the app's player.
@@ -28,6 +29,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
   TelegramLink? _link;
   TelegramPage? _page;
   bool _busy = false;
+  bool _accountMode = false;
   String? _error;
   int _token = 0;
 
@@ -124,13 +126,36 @@ class _TelegramScreenState extends State<TelegramScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Telegram', style: context.texts.headlineMedium?.copyWith(fontSize: 24)),
-                        Text('Public channel videos · t.me previews', style: context.texts.bodySmall?.copyWith(color: colors.muted)),
+                        Text(
+                          _accountMode ? 'Your Telegram account · TDLib' : 'Public channel videos · t.me previews',
+                          style: context.texts.bodySmall?.copyWith(color: colors.muted),
+                        ),
                       ],
                     ),
                   ),
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 12, PrahaSpace.pageH, 0),
+              child: Row(
+                children: [
+                  AuroraChip(
+                    label: 'Public channels',
+                    selected: !_accountMode,
+                    onTap: () => setState(() => _accountMode = false),
+                  ),
+                  const SizedBox(width: 8),
+                  AuroraChip(
+                    label: 'My Telegram',
+                    selected: _accountMode,
+                    onTap: () => setState(() => _accountMode = true),
+                  ),
+                ],
+              ),
+            ),
+            if (_accountMode) const Expanded(child: TelegramAccountPanel()),
+            if (!_accountMode) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(PrahaSpace.pageH, 14, PrahaSpace.pageH, 0),
               child: Row(
@@ -254,6 +279,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
               ),
             ],
             Expanded(child: _buildBody(context, colors, page)),
+            ],
           ],
         ),
       ),

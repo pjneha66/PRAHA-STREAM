@@ -47,6 +47,9 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
   final AudioPlayer _voicePlayer = AudioPlayer();
   String _voiceMode = 'device';
   int _speakToken = 0;
+  bool _piperReady = false;
+  bool _piperInstalling = false;
+  String? _piperNotice;
 
   @override
   void initState() {
@@ -169,8 +172,74 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
     }
     if (_voiceMode == 'google') {
       _speakGoogle(cue, DubbingService.speechRate(cue, value.playbackSpeed));
+    } else if (_voiceMode == 'piper') {
+      _speakPiper(cue);
     } else {
       DubTts.speak(cue.text, _language, DubbingService.speechRate(cue, value.playbackSpeed));
+    }
+  }
+
+  Future<void> _selectVoiceMode(String mode) async {
+    if (_voiceMode == mode) return;
+    _stopDub();
+    setState(() {
+      _voiceMode = mode;
+      _piperNotice = null;
+    });
+    if (mode == 'piper') await _refreshPiper();
+  }
+
+  Future<void> _refreshPiper() async {
+    if (!DubTts.piperLanguages.contains(_language)) {
+      if (mounted) {
+        setState(() {
+          _piperReady = false;
+          _piperNotice = 'Piper voices exist for English and Hindi.';
+        });
+      }
+      return;
+    }
+    final ready = await DubTts.piperReady(_language);
+    if (!mounted) return;
+    setState(() {
+      _piperReady = ready;
+      _piperNotice = ready ? null : 'Install the offline voice pack to use Piper.';
+    });
+  }
+
+  Future<void> _installPiper() async {
+    if (_piperInstalling) return;
+    setState(() {
+      _piperInstalling = true;
+      _piperNotice = null;
+    });
+    try {
+      final ok = await DubTts.piperInstall(_language);
+      if (!mounted) return;
+      setState(() {
+        _piperInstalling = false;
+        _piperReady = ok;
+        _piperNotice = ok ? null : 'The voice pack could not be installed.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _piperInstalling = false;
+        _piperNotice = error is DubException ? error.message : 'The voice pack could not be downloaded.';
+      });
+    }
+  }
+
+  Future<void> _speakPiper(DubCue cue) async {
+    final token = ++_speakToken;
+    final bytes = await DubTts.piperVoice(cue.text, _language);
+    if (!mounted || token != _speakToken || !_dubOn) return;
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      await _voicePlayer.stop();
+      await _voicePlayer.play(BytesSource(Uint8List.fromList(bytes), mimeType: 'audio/wav'), volume: 1.0);
+    } catch (_) {
+      // A failed clip stays silent; the cue text is still shown.
     }
   }
 
@@ -330,6 +399,7 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
       _language = picked;
       _voiceCues = const [];
     });
+    if (_voiceMode == 'piper') await _refreshPiper();
   }
 
   Future<void> _prepare() async {
@@ -483,23 +553,47 @@ class _DubStudioScreenState extends State<DubStudioScreen> {
                       AuroraChip(
                         label: 'Device voice',
                         selected: _voiceMode == 'device',
-                        onTap: () {
-                          if (_voiceMode == 'device') return;
-                          _stopDub();
-                          setState(() => _voiceMode = 'device');
-                        },
+                        onTap: () => _selectVoiceMode('device'),
                       ),
                       AuroraChip(
                         label: 'Google voice',
                         selected: _voiceMode == 'google',
-                        onTap: () {
-                          if (_voiceMode == 'google') return;
-                          _stopDub();
-                          setState(() => _voiceMode = 'google');
-                        },
+                        onTap: () => _selectVoiceMode('google'),
+                      ),
+                      AuroraChip(
+                        label: 'Piper voice (offline)',
+                        selected: _voiceMode == 'piper',
+                        onTap: () => _selectVoiceMode('piper'),
                       ),
                     ],
                   ),
+                  if (_voiceMode == 'piper') ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _piperInstalling
+                                ? 'Downloading the Piper voice pack…'
+                                : (_piperNotice ?? 'Offline Piper voice is ready.'),
+                            style: context.texts.bodySmall?.copyWith(
+                              color: _piperReady ? colors.success : colors.muted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                        if (!_piperReady && DubTts.piperLanguages.contains(_language)) ...[
+                          const SizedBox(width: 8),
+                          GradientButton(
+                            label: _piperInstalling ? 'Installing…' : 'Install voice',
+                            height: 36,
+                            busy: _piperInstalling,
+                            onTap: _piperInstalling ? null : _installPiper,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Row(
                     children: [

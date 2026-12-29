@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -36,6 +37,28 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity
+            android:name=".ProtectedEmbedActivity"
+            android:exported="false"
+            android:theme="@style/LaunchTheme" />
+
+        <!-- DNS-only VPN: captures DNS so resolver-blocked sources can load. -->
+        <service
+            android:name=".PrahaDnsVpnService"
+            android:enabled="true"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
+        <!-- Background video downloads (native multi-connection engine). -->
+        <service
+            android:name=".download.PrahaDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- Lock-screen / notification transport controls for the player. -->
         <service
             android:name=".nowplaying.PrahaNowPlayingService"
