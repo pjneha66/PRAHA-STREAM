@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:praha_stream/app.dart';
+import 'package:praha_stream/screens/more_screen.dart';
 import 'package:praha_stream/services/app_state.dart';
 import 'package:praha_stream/services/download_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -61,6 +62,8 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: '$label tile should be in the More hub');
     }
 
+    await tester.ensureVisible(find.text('Settings'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('APPEARANCE'), findsOneWidget);
@@ -75,7 +78,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
     await tester.pumpAndSettle();
-    expect(find.text('Everything in PRAHA STREAM, one place.'), findsOneWidget);
+    expect(find.byType(MoreScreen), findsOneWidget);
   });
 
   testWidgets('the library empty state invites the user to find something', (tester) async {

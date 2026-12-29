@@ -7,6 +7,7 @@ import '../navigation.dart';
 import '../services/addon_client.dart';
 import '../services/app_state.dart';
 import '../services/download_manager.dart';
+import '../services/nuvio_service.dart';
 import '../services/stream_rank.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
@@ -48,13 +49,17 @@ class _StreamSheetState extends State<StreamSheet> {
   Future<void> _load() async {
     final app = context.read<AppState>();
     final addons = app.addons.where((addon) => addon.enabled && addon.supportsStreams).toList();
+    final nuvioService = NuvioService();
+    final nuvioRepos = (await nuvioService.repositories()).where((repo) => repo.enabled).toList();
+    final hasNuvio = nuvioRepos.any((repo) => repo.scrapers.any((scraper) => scraper.enabled));
     setState(() {
       _loading = true;
       _error = null;
-      _noAddons = addons.isEmpty;
-      _addonCount = addons.length;
+      _noAddons = addons.isEmpty && !hasNuvio;
+      _addonCount = addons.length + (hasNuvio ? 1 : 0);
     });
-    if (addons.isEmpty) {
+    if (addons.isEmpty && !hasNuvio) {
+      nuvioService.dispose();
       if (mounted) setState(() => _loading = false);
       return;
     }
@@ -62,17 +67,33 @@ class _StreamSheetState extends State<StreamSheet> {
     try {
       final id = widget.media.stremioId +
           (widget.season != null && widget.episode != null ? ':${widget.season}:${widget.episode}' : '');
-      final lists = await Future.wait(addons.map((addon) async {
+      final addonFuture = Future.wait(addons.map((addon) async {
         try {
           return await client.fetchStreams(addon, type: widget.media.stremioType, id: id);
         } catch (_) {
           return <StreamSource>[];
         }
       }));
+      final nuvioFuture = hasNuvio
+          ? nuvioService
+              .findStreams(
+                nuvioRepos,
+                tmdbId: '${widget.media.id}',
+                mediaType: widget.media.type == MediaType.movie ? 'movie' : 'series',
+                season: widget.season,
+                episode: widget.episode,
+                tmdbKey: app.tmdbKey,
+              )
+              .then((result) => result.streams)
+              .catchError((_) => <StreamSource>[])
+          : Future.value(<StreamSource>[]);
+      final lists = await addonFuture;
+      final nuvioStreams = await nuvioFuture;
       final combined = <StreamSource>[];
       for (final list in lists) {
         combined.addAll(list);
       }
+      combined.addAll(nuvioStreams);
       if (!mounted) return;
       setState(() {
         _streams = rankStreams(combined);
@@ -87,6 +108,7 @@ class _StreamSheetState extends State<StreamSheet> {
       }
     } finally {
       client.dispose();
+      nuvioService.dispose();
     }
   }
 

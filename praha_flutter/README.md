@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.4.0, preview)
+# PRAHA STREAM — Flutter (v3.5.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,8 +8,22 @@ build signed with the release key installs straight over the old Capacitor app.
 > app with every release, but is not at parity yet. The complete PRAHA STREAM is
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed.
-> Not yet ported to Flutter: Novels (LNReader plugins), Dub Studio,
-> CloudStream/Nuvio/Hikari extensions and the native mpv/Media3/TorrServer stack.
+> Not yet ported to Flutter: CloudStream/Hikari extensions and the native
+> mpv/Media3/TorrServer stack.
+>
+> Ported in 3.5.0: **Novels** (LNReader-compatible repositories: add a
+> plugins.json, browse popular/latest, search with relevance ranking, paged
+> chapter lists, chapter text split into headings and paragraphs with a text
+> size control, Continue reading shelf; plugins run in a QuickJS sandbox whose
+> only door out is an HTTP bridge, with cheerio and CryptoJS bundled and
+> LNReader's `@libs/*` libraries provided); **Dub Studio** (load a video from a
+> URL or local path, paste/URL-load SRT/VTT/ASS subtitles, optional Google
+> translation — v2 key or the free endpoint — and device text-to-speech
+> speaking each cue while the video's own audio ducks, with cue timing matched
+> to the speech rate); and **Nuvio scrapers** (install manifest repositories,
+> toggle scrapers, update/remove; every enabled scraper runs in the sandbox
+> with fetch/cheerio/CryptoJS and its streams are merged and ranked with the
+> Stremio addons' in the source sheet).
 >
 > Ported in 3.4.0: **Profiles & PIN** (several profiles each with its own
 > library, sources, settings and 4–8 digit PIN — PBKDF2-HMAC-SHA-256 with a
@@ -50,7 +64,7 @@ build signed with the release key installs straight over the old Capacitor app.
 > in release order); and **Telegram** (public t.me channel video previews with
 > saved channels, Load older and in-app playback).
 
-## What is in 3.4.0
+## What is in 3.5.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a

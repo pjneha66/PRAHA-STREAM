@@ -2,7 +2,7 @@ name: praha_stream
 description: "PRAHA STREAM — a premium, local-first streaming UI in Flutter."
 publish_to: 'none'
 
-version: 3.4.0+87
+version: 3.5.0+88
 
 environment:
   sdk: ^3.14.3
@@ -22,14 +22,21 @@ dependencies:
   crypto: ^3.0.8
   pointycastle: ^4.0.0
   path_provider: ^2.1.6
+  flutter_js:
+    path: third_party/flutter_js
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/js/vendor.js
 
   fonts:
     - family: Manrope
