@@ -14,8 +14,8 @@ Future<AppState> _state({String accent = 'aurora'}) async {
 }
 
 void main() {
-  testWidgets('shell renders the tabs and Home tries the built-in TMDB key at once', (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
+  testWidgets('shell renders the five tabs and Home tries the built-in TMDB key at once', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -32,28 +32,34 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     expect(find.byIcon(Icons.home_rounded), findsOneWidget); // active tab icon
     expect(find.text('Home'), findsOneWidget);
-    // The other tabs are laid out in the IndexedStack; their labels exist both
-    // in the nav bar and as page headers.
     expect(find.text('Discover'), findsOneWidget);
-    expect(find.text('Live TV'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
-    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Live TV'), findsOneWidget);
+    expect(find.text('More'), findsOneWidget);
+    expect(find.text('Settings'), findsNothing); // Settings now lives behind More
   });
 
-  testWidgets('navigation switches tabs and accent selection updates the theme', (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
+  testWidgets('More hub opens every ported section and Settings switches the palette', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     final state = await _state();
     await tester.pumpWidget(PrahaApp(state: state));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.explore_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Find any movie or series across TMDB.'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.tap(find.byIcon(Icons.grid_view_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Everything in PRAHA STREAM, one place.'), findsOneWidget);
+    for (final label in ['Radio', 'Manga', 'Books', 'Shorts', 'Calendar', 'Extensions', 'Settings']) {
+      expect(find.text(label), findsOneWidget, reason: '$label tile should be in the More hub');
+    }
+
+    await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('APPEARANCE'), findsOneWidget);
     expect(find.text('METADATA'), findsOneWidget);
@@ -65,23 +71,27 @@ void main() {
     expect(state.settings.accentId, 'gold');
     expect(state.settings.palette.accent, const Color(0xFFFFD45C));
 
-    await tester.tap(find.byIcon(Icons.live_tv_outlined));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
     await tester.pumpAndSettle();
-    expect(find.text('Bring your own channels'), findsOneWidget);
+    expect(find.text('Everything in PRAHA STREAM, one place.'), findsOneWidget);
   });
 
   testWidgets('the library empty state invites the user to find something', (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     final state = await _state();
     await tester.pumpWidget(PrahaApp(state: state));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.bookmark_outline_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Nothing in progress'), findsOneWidget);
     expect(find.text('Find something'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.live_tv_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Bring your own channels'), findsOneWidget);
   });
 }

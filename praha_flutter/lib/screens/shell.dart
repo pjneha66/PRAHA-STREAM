@@ -8,7 +8,7 @@ import 'discover_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
 import 'live_tv_screen.dart';
-import 'settings_screen.dart';
+import 'more_screen.dart';
 
 class _TabItem {
   final String label;
@@ -20,9 +20,9 @@ class _TabItem {
 const List<_TabItem> _tabs = [
   _TabItem('Home', Icons.home_outlined, Icons.home_rounded),
   _TabItem('Discover', Icons.explore_outlined, Icons.explore_rounded),
-  _TabItem('Live TV', Icons.live_tv_outlined, Icons.live_tv_rounded),
   _TabItem('Library', Icons.bookmark_outline_rounded, Icons.bookmark_rounded),
-  _TabItem('Settings', Icons.settings_outlined, Icons.settings_rounded),
+  _TabItem('Live TV', Icons.live_tv_outlined, Icons.live_tv_rounded),
+  _TabItem('More', Icons.grid_view_outlined, Icons.grid_view_rounded),
 ];
 
 /// The app frame: aurora backdrop, five tabs in a [IndexedStack] (state kept
@@ -40,9 +40,9 @@ class _ShellScreenState extends State<ShellScreen> {
   late final List<Widget> _screens = [
     HomeScreen(onOpenTab: _select),
     const DiscoverScreen(),
-    const LiveTvScreen(),
     LibraryScreen(onDiscover: () => _select(1)),
-    SettingsScreen(onOpenLiveTv: () => _select(2)),
+    const LiveTvScreen(),
+    MoreScreen(onOpenTab: _select),
   ];
 
   void _select(int index) {

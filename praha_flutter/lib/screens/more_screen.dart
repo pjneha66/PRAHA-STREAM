@@ -1,0 +1,151 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../navigation.dart';
+import '../theme/praha_theme.dart';
+import '../widgets/glass.dart';
+import 'books_screen.dart';
+import 'calendar_screen.dart';
+import 'extensions_screen.dart';
+import 'manga_screen.dart';
+import 'radio_screen.dart';
+import 'settings_screen.dart';
+import 'shorts_screen.dart';
+
+class _MoreEntry {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final WidgetBuilder builder;
+  const _MoreEntry(this.title, this.subtitle, this.icon, this.builder);
+}
+
+/// The More hub: every section that is not one of the four main tabs lives
+/// here, plus Settings. Features still to be ported to the Flutter preview are
+/// listed at the bottom so nothing is hidden.
+class MoreScreen extends StatelessWidget {
+  const MoreScreen({super.key, required this.onOpenTab});
+
+  final ValueChanged<int> onOpenTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    final topInset = MediaQuery.paddingOf(context).top;
+
+    final entries = <_MoreEntry>[
+      _MoreEntry('Radio', 'SomaFM & Radio Browser stations', Icons.radio_rounded, (_) => const RadioScreen()),
+      _MoreEntry('Manga', 'MangaDex catalog, chapters & reader', Icons.menu_book_rounded, (_) => const MangaScreen()),
+      _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
+      _MoreEntry('Shorts', 'Short films from your addons', Icons.movie_creation_rounded, (_) => const ShortsScreen()),
+      _MoreEntry('Calendar', 'Anime, film & series releases', Icons.calendar_month_rounded, (_) => const CalendarScreen()),
+      _MoreEntry('Extensions', 'Stremio addons: install & manage', Icons.extension_rounded, (_) => const ExtensionsScreen()),
+      _MoreEntry(
+        'Settings',
+        'TMDB key, palettes, sources & about',
+        Icons.settings_rounded,
+        (screenContext) => SettingsScreen(
+          onOpenLiveTv: () {
+            Navigator.of(screenContext).pop();
+            onOpenTab(3);
+          },
+        ),
+      ),
+    ];
+
+    return ListView(
+      physics: const BouncingScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(PrahaSpace.pageH, topInset + 16, PrahaSpace.pageH, 130),
+      children: [
+        Text('More', style: context.texts.displayLarge?.copyWith(fontSize: 32)),
+        const SizedBox(height: 4),
+        Text('Everything in PRAHA STREAM, one place.', style: context.texts.bodyMedium),
+        const SizedBox(height: 18),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.98,
+          ),
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            final entry = entries[index];
+            return _MoreTile(entry: entry);
+          },
+        ),
+        const SizedBox(height: 26),
+        const SectionHeader(title: 'Coming next to this preview', caps: true),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: PrahaSpace.pageH),
+          child: GlassCard(
+            padding: const EdgeInsets.all(16),
+            radius: 20,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Still being ported from the full 2.11.59 app:',
+                  style: context.texts.bodySmall?.copyWith(color: colors.muted),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Anime · Music · Audiobooks · Comics · Novels · Downloads · Dub Studio · Telegram · Collections · smart Live TV groups · profiles/PIN · CloudStream, Nuvio & Hikari extensions',
+                  style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MoreTile extends StatelessWidget {
+  const _MoreTile({required this.entry});
+
+  final _MoreEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.praha;
+    return GlassCard(
+      padding: const EdgeInsets.all(14),
+      radius: 22,
+      onTap: () {
+        final navigator = Navigator.of(context);
+        navigator.push(prahaRoute(entry.builder(navigator.context)));
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: LinearGradient(
+                colors: [colors.accent.withValues(alpha: 0.24), colors.accentAlt.withValues(alpha: 0.12)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              border: Border.all(color: colors.accent.withValues(alpha: 0.32)),
+            ),
+            child: Icon(entry.icon, color: colors.accent, size: 22),
+          ),
+          const Spacer(),
+          Text(entry.title, style: context.texts.titleMedium?.copyWith(fontSize: 15)),
+          const SizedBox(height: 3),
+          Text(
+            entry.subtitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, fontSize: 11.2, height: 1.3),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -17,6 +17,7 @@ import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/spark_burst.dart';
 import 'aurora_pick_sheet.dart';
+import 'settings_screen.dart';
 
 class _RowData {
   final String title;
@@ -38,7 +39,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const int _discoverTab = 1;
-  static const int _settingsTab = 4;
+  static const int _liveTvTab = 3;
 
   bool _loading = false;
   String? _error;
@@ -174,7 +175,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   GlassIconButton(
                     icon: Icons.settings_rounded,
                     tooltip: 'Settings',
-                    onTap: () => widget.onOpenTab(_settingsTab),
+                    onTap: () => Navigator.of(context).push(prahaRoute(SettingsScreen(
+                      onOpenLiveTv: () {
+                        Navigator.of(context).pop();
+                        widget.onOpenTab(_liveTvTab);
+                      },
+                    ))),
                   ),
                 ],
               ),

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/addon.dart';
+import '../models/media_item.dart';
 
 class AddonException implements Exception {
   final String message;
@@ -89,6 +90,7 @@ class AddonClient {
       }
     }
     final catalogs = <String>[];
+    final catalogDefs = <AddonCatalog>[];
     if (json['catalogs'] is List) {
       for (final entry in json['catalogs'] as List) {
         if (entry is! Map) continue;
@@ -96,7 +98,13 @@ class AddonClient {
         final catalogId = entry['id'] as String? ?? '';
         final catalogName = entry['name'] as String? ?? catalogId;
         if (catalogId.isEmpty) continue;
-        catalogs.add('${type.isEmpty ? 'movie' : type} · $catalogName');
+        final effectiveType = type.isEmpty ? 'movie' : type;
+        catalogs.add('$effectiveType · $catalogName');
+        catalogDefs.add(AddonCatalog(
+          type: effectiveType,
+          id: catalogId,
+          name: catalogName.trim().isEmpty ? catalogId : catalogName.trim(),
+        ));
       }
     }
     final types = <String>[];
@@ -116,8 +124,31 @@ class AddonClient {
       types: types,
       resources: resources.toSet().toList(),
       catalogs: catalogs,
+      catalogDefs: catalogDefs,
       logo: logo != null && logo.startsWith('http') ? logo : null,
     );
+  }
+
+  /// One catalog's metas (the Shorts tab and other catalog rails).
+  Future<List<MediaItem>> fetchCatalog(
+    Addon addon, {
+    required String type,
+    required String id,
+    int skip = 0,
+  }) async {
+    if (!addon.supportsCatalog) return const [];
+    final suffix = skip > 0 ? '/skip=$skip' : '';
+    final url = '${addon.baseUrl}/catalog/$type/${Uri.encodeComponent(id)}$suffix.json';
+    final json = await _getJson(url);
+    final metas = json['metas'];
+    if (metas is! List) return const [];
+    final items = <MediaItem>[];
+    for (final entry in metas) {
+      if (entry is! Map) continue;
+      final mapped = MediaItem.tryFromStremio(Map<String, dynamic>.from(entry), streamType: type);
+      if (mapped != null) items.add(mapped);
+    }
+    return items;
   }
 
   /// Streams for one title. For series pass the IMDb id plus `:season:episode`

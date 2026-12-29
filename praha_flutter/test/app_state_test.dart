@@ -5,6 +5,7 @@ import 'package:praha_stream/models/addon.dart';
 import 'package:praha_stream/models/media_item.dart';
 import 'package:praha_stream/services/app_state.dart';
 import 'package:praha_stream/services/builtin_tmdb.dart';
+import 'package:praha_stream/services/radio_service.dart';
 import 'package:praha_stream/theme/praha_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -142,5 +143,51 @@ void main() {
     expect(withOwnKey.tmdbKey, 'personal-key-123');
     expect(withOwnKey.usingBuiltInTmdb, isFalse);
     expect(withOwnKey.tmdb!.apiKey, 'personal-key-123');
+  });
+
+  test('radio favourites, recents and custom streams persist on device', () async {
+    const station = RadioStation(id: 'rb:1', name: 'Jazz FM', streamUrl: 'https://jazz.example/s', source: 'radiobrowser');
+    const second = RadioStation(id: 'somafm:groovesalad', name: 'SomaFM: Groove Salad', streamUrl: 'https://ice1.somafm.com/groovesalad-128-mp3', source: 'somafm');
+    final state = await fresh();
+    expect(state.favoriteStations, isEmpty);
+
+    state.toggleFavoriteStation(station);
+    expect(state.isFavoriteStation('rb:1'), isTrue);
+    expect(state.favoriteStations.single.name, 'Jazz FM');
+    state.toggleFavoriteStation(station);
+    expect(state.isFavoriteStation('rb:1'), isFalse);
+    state.toggleFavoriteStation(second);
+
+    state.addRecentStation(station);
+    state.addRecentStation(second);
+    state.addRecentStation(station); // moves to the front, no duplicate
+    expect(state.recentStations.map((s) => s.id).toList(), ['rb:1', 'somafm:groovesalad']);
+
+    state.addCustomStation(name: 'My Stream', url: 'https://me.example/radio.mp3');
+    expect(state.customStations.single.name, 'My Stream');
+    expect(state.customStations.single.source, 'custom');
+    state.addRecentStation(state.customStations.single);
+    expect(state.recentStations.any((s) => s.source == 'custom'), isFalse);
+    state.removeCustomStation(state.customStations.single.id);
+    expect(state.customStations, isEmpty);
+
+    final reloaded = AppState.fromPrefs(await SharedPreferences.getInstance());
+    expect(reloaded.isFavoriteStation('somafm:groovesalad'), isTrue);
+    expect(reloaded.recentStations.first.id, 'rb:1');
+  });
+
+  test('manga reading progress keeps one entry per title, newest first', () async {
+    final state = await fresh();
+    state.recordMangaRead(const RecentManga(mangaId: 'm1', title: 'One Piece', chapterId: 'c1', chapterTitle: 'Chapter 1', updatedAt: 1));
+    state.recordMangaRead(const RecentManga(mangaId: 'm2', title: 'Berserk', chapterId: 'c2', chapterTitle: 'Chapter 1', updatedAt: 2));
+    state.recordMangaRead(const RecentManga(mangaId: 'm1', title: 'One Piece', chapterId: 'c9', chapterTitle: 'Chapter 9', updatedAt: 3));
+    expect(state.recentManga.map((m) => m.mangaId).toList(), ['m1', 'm2']);
+    expect(state.recentManga.first.chapterTitle, 'Chapter 9');
+    for (var i = 0; i < 10; i++) {
+      state.recordMangaRead(RecentManga(mangaId: 'x$i', title: 'Title $i', chapterId: 'c$i', chapterTitle: 'Ch $i', updatedAt: i));
+    }
+    expect(state.recentManga.length, 8);
+    final reloaded = AppState.fromPrefs(await SharedPreferences.getInstance());
+    expect(reloaded.recentManga.first.mangaId, 'x9');
   });
 }

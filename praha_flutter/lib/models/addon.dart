@@ -1,5 +1,24 @@
 import 'package:flutter/foundation.dart';
 
+/// One catalog a Stremio addon declares in its manifest.
+@immutable
+class AddonCatalog {
+  final String type;
+  final String id;
+  final String name;
+
+  const AddonCatalog({required this.type, required this.id, required this.name});
+
+  Map<String, dynamic> toJson() => {'type': type, 'id': id, 'name': name};
+
+  static AddonCatalog? tryFromJson(Map<String, dynamic> json) {
+    final type = (json['type'] as String?)?.trim() ?? '';
+    final id = (json['id'] as String?)?.trim() ?? '';
+    if (type.isEmpty || id.isEmpty) return null;
+    return AddonCatalog(type: type, id: id, name: (json['name'] as String?)?.trim() ?? id);
+  }
+}
+
 /// A Stremio-compatible addon installed by the user. Only the manifest fields
 /// the app actually uses are kept; the raw URL stays the source of truth.
 @immutable
@@ -13,6 +32,10 @@ class Addon {
   final List<String> types;
   final List<String> resources;
   final List<String> catalogs;
+
+  /// The same catalogs with their ids and types, so the Shorts tab (and any
+  /// other catalog view) can request them.
+  final List<AddonCatalog> catalogDefs;
   final String? logo;
   final bool enabled;
 
@@ -26,6 +49,7 @@ class Addon {
     required this.types,
     required this.resources,
     required this.catalogs,
+    this.catalogDefs = const [],
     this.logo,
     this.enabled = true,
   });
@@ -35,7 +59,7 @@ class Addon {
 
   String get initial => name.isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
 
-  Addon copyWith({bool? enabled}) => Addon(
+  Addon copyWith({bool? enabled, List<AddonCatalog>? catalogDefs}) => Addon(
         manifestUrl: manifestUrl,
         baseUrl: baseUrl,
         id: id,
@@ -45,6 +69,7 @@ class Addon {
         types: types,
         resources: resources,
         catalogs: catalogs,
+        catalogDefs: catalogDefs ?? this.catalogDefs,
         logo: logo,
         enabled: enabled ?? this.enabled,
       );
@@ -59,6 +84,7 @@ class Addon {
         'types': types,
         'resources': resources,
         'catalogs': catalogs,
+        'catalog_defs': catalogDefs.map((c) => c.toJson()).toList(),
         'logo': logo,
         'enabled': enabled,
       };
@@ -78,6 +104,12 @@ class Addon {
       types: (json['types'] as List?)?.whereType<String>().toList() ?? const [],
       resources: (json['resources'] as List?)?.whereType<String>().toList() ?? const [],
       catalogs: (json['catalogs'] as List?)?.whereType<String>().toList() ?? const [],
+      catalogDefs: (json['catalog_defs'] as List?)
+              ?.whereType<Map>()
+              .map((entry) => AddonCatalog.tryFromJson(Map<String, dynamic>.from(entry)))
+              .whereType<AddonCatalog>()
+              .toList() ??
+          const [],
       logo: json['logo'] as String?,
       enabled: (json['enabled'] as bool?) ?? true,
     );

@@ -1,19 +1,27 @@
-# PRAHA STREAM — Flutter (v3.0.1, preview)
+# PRAHA STREAM — Flutter (v3.1.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
 build signed with the release key installs straight over the old Capacitor app.
 
-> **Status: preview (GitHub pre-release).** This codebase covers a subset of the
-> full app. The complete PRAHA STREAM is **v2.11.59** at the repository root
-> (`App.tsx`, `components/`, `services/`, `android/`) — nothing there was removed.
-> Not yet ported to Flutter: Manga (308 sites), Novels/LNReader, Books (Anna's
-> Archive, WeLib, Z-Library, Open Library, archive.org), Comics, Anime, Music,
-> Radio, Shorts, MeeTube/Flow, Downloads, Dub Studio, Telegram, Calendar,
-> Collections, profiles/PIN, CloudStream/Nuvio/Hikari extensions, smart Live TV
-> groups and the native mpv/Media3/TorrServer stack.
+> **Status: preview (GitHub pre-release).** This codebase covers more of the full
+> app with every release, but is not at parity yet. The complete PRAHA STREAM is
+> **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
+> `android/`) — nothing there was removed.
+> Not yet ported to Flutter: Anime (AniList), Music, Audiobooks, Comics, Novels
+> (LNReader plugins), Manga beyond MangaDex, Downloads, Dub Studio, Telegram,
+> Collections, smart Live TV groups / Xtream portals, profiles/PIN,
+> CloudStream/Nuvio/Hikari extensions and the native mpv/Media3/TorrServer stack.
+>
+> Ported in 3.1.0: the **More** hub and five new sections — **Radio**
+> (SomaFM + Radio Browser, favourites/recents/custom streams, audioplayers
+> playback), **Manga** (MangaDex browse/search, chapters, full-page reader,
+> Continue shelf), **Books** (Project Gutenberg via Gutendex + built-in text
+> reader), **Shorts** (short-film catalogs from installed Stremio addons,
+> including catalog upgrading for older installs) and **Release Calendar**
+> (SIMKL anime + TMDB films/series with region and Today/Tomorrow buckets).
 
-## What is in 3.0.1
+## What is in 3.1.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a
@@ -47,7 +55,7 @@ build signed with the release key installs straight over the old Capacitor app.
 - **Settings** — TMDB key (v3 key or v4 read token, validated before saving),
   accent palette, reduce motion, extensions, playlists, about.
 
-## What is not in 3.0.1 (still on the roadmap from FlockPlay / PrahaPlay)
+## Still on the roadmap from FlockPlay / PrahaPlay
 
 Torrent/debrid engine, Manga/Novels/Books/Comics readers, YouTube/Tube tab,
 music player, profiles, trackers (Trakt/Simkl/AniList), subtitle styling and

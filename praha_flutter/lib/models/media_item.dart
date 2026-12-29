@@ -23,6 +23,19 @@ class MediaItem {
   final String? tagline;
   final String? status;
 
+  /// Full image URLs for titles that did not come from TMDB (Stremio catalog
+  /// metas carry their own poster/background links).
+  final String? posterUrlOverride;
+  final String? backdropUrlOverride;
+
+  /// The Stremio type the catalog listed this under (`movie`, `series`,
+  /// `shorts`…), used verbatim when asking addons for streams.
+  final String? streamTypeOverride;
+
+  /// The addon's own id (`tt0133093`, `kitsu:7442`, …) when this came from a
+  /// Stremio catalog, so stream requests address exactly what was listed.
+  final String? stremioIdOverride;
+
   const MediaItem({
     required this.id,
     required this.type,
@@ -40,12 +53,24 @@ class MediaItem {
     this.imdbId,
     this.tagline,
     this.status,
+    this.posterUrlOverride,
+    this.backdropUrlOverride,
+    this.streamTypeOverride,
+    this.stremioIdOverride,
   });
 
   static const _imageBase = 'https://image.tmdb.org/t/p';
 
-  String get posterUrl => posterPath == null || posterPath!.isEmpty ? '' : '$_imageBase/w500$posterPath';
-  String get backdropUrl => backdropPath == null || backdropPath!.isEmpty ? '' : '$_imageBase/w1280$backdropPath';
+  String get posterUrl {
+    if (posterUrlOverride != null && posterUrlOverride!.isNotEmpty) return posterUrlOverride!;
+    return posterPath == null || posterPath!.isEmpty ? '' : '$_imageBase/w500$posterPath';
+  }
+
+  String get backdropUrl {
+    if (backdropUrlOverride != null && backdropUrlOverride!.isNotEmpty) return backdropUrlOverride!;
+    return backdropPath == null || backdropPath!.isEmpty ? '' : '$_imageBase/w1280$backdropPath';
+  }
+
   String get profileStillUrl => posterUrl;
 
   String get year {
@@ -53,14 +78,16 @@ class MediaItem {
     return date.length >= 4 ? date.substring(0, 4) : '';
   }
 
-  String get typeLabel => type == MediaType.movie ? 'Movie' : 'Series';
+  String get typeLabel => type == MediaType.movie ? 'Movie' : (type == MediaType.tv ? 'Series' : 'Short');
 
   /// Stremio addons address films by IMDb id when they have one; TMDB ids are
   /// passed through as `tmdb:<id>` so addons that understand them still answer.
-  String get stremioType => type == MediaType.movie ? 'movie' : 'series';
-  String get stremioId => imdbId ?? 'tmdb:$id';
+  String get stremioType => streamTypeOverride ?? (type == MediaType.movie ? 'movie' : 'series');
+  String get stremioId => stremioIdOverride ?? imdbId ?? 'tmdb:$id';
 
-  String get key => '${type == MediaType.movie ? 'movie' : 'tv'}:$id';
+  String get key => stremioIdOverride != null
+      ? 'stremio:${type == MediaType.movie ? 'movie' : 'tv'}:$stremioIdOverride'
+      : '${type == MediaType.movie ? 'movie' : 'tv'}:$id';
 
   String get runtimeLabel {
     final minutes = runtime;
@@ -89,6 +116,10 @@ class MediaItem {
     String? imdbId,
     String? tagline,
     String? status,
+    String? posterUrlOverride,
+    String? backdropUrlOverride,
+    String? streamTypeOverride,
+    String? stremioIdOverride,
   }) {
     return MediaItem(
       id: id,
@@ -107,6 +138,51 @@ class MediaItem {
       imdbId: imdbId ?? this.imdbId,
       tagline: tagline ?? this.tagline,
       status: status ?? this.status,
+      posterUrlOverride: posterUrlOverride ?? this.posterUrlOverride,
+      backdropUrlOverride: backdropUrlOverride ?? this.backdropUrlOverride,
+      streamTypeOverride: streamTypeOverride ?? this.streamTypeOverride,
+      stremioIdOverride: stremioIdOverride ?? this.stremioIdOverride,
+    );
+  }
+
+  /// Maps one Stremio catalog meta into the same model the TMDB screens use.
+  /// Titles from addons keep their own id and image URLs untouched.
+  static MediaItem? tryFromStremio(Map<String, dynamic> json, {required String streamType}) {
+    final rawId = (json['id'] ?? '').toString().trim();
+    final title = ((json['name'] ?? json['title']) ?? '').toString().trim();
+    if (rawId.isEmpty || title.isEmpty) return null;
+    var hash = 0;
+    for (final unit in rawId.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    final type = streamType == 'movie' ? MediaType.movie : MediaType.tv;
+    final poster = json['poster']?.toString().trim();
+    final backdrop = (json['background'] ?? json['backdrop'])?.toString().trim();
+    final releaseInfo = (json['releaseInfo'] ?? json['release_info'] ?? '').toString();
+    final yearMatch = RegExp(r'\d{4}').firstMatch(releaseInfo);
+    final genres = <String>[];
+    if (json['genres'] is List) {
+      for (final genre in json['genres'] as List) {
+        if (genre is String && genre.trim().isNotEmpty) genres.add(genre.trim());
+      }
+    }
+    double rating = 0;
+    final rawRating = json['imdbRating'] ?? json['rating'];
+    if (rawRating is num) rating = rawRating.toDouble();
+    if (rawRating is String) rating = double.tryParse(rawRating) ?? 0;
+    if (rating > 10) rating = rating / 10; // Stremio metas sometimes send 0-100
+    return MediaItem(
+      id: hash == 0 ? title.length : hash,
+      type: type,
+      title: title,
+      overview: (json['description'] ?? '').toString().trim(),
+      posterUrlOverride: poster != null && poster.startsWith('http') ? poster : null,
+      backdropUrlOverride: backdrop != null && backdrop.startsWith('http') ? backdrop : null,
+      releaseDate: yearMatch?.group(0),
+      voteAverage: rating,
+      genres: genres,
+      streamTypeOverride: streamType,
+      stremioIdOverride: rawId,
     );
   }
 
@@ -195,6 +271,10 @@ class MediaItem {
         'imdb_id': imdbId,
         'tagline': tagline,
         'status': status,
+        'poster_url': posterUrlOverride,
+        'backdrop_url': backdropUrlOverride,
+        'stream_type': streamTypeOverride,
+        'stremio_id': stremioIdOverride,
       };
 
   static MediaItem fromJson(Map<String, dynamic> json) => MediaItem(
@@ -214,6 +294,10 @@ class MediaItem {
         imdbId: json['imdb_id'] as String?,
         tagline: json['tagline'] as String?,
         status: json['status'] as String?,
+        posterUrlOverride: json['poster_url'] as String?,
+        backdropUrlOverride: json['backdrop_url'] as String?,
+        streamTypeOverride: json['stream_type'] as String?,
+        stremioIdOverride: json['stremio_id'] as String?,
       );
 
   @override

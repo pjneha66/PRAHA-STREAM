@@ -7,9 +7,10 @@ import '../models/addon.dart';
 import '../models/media_item.dart';
 import '../theme/praha_theme.dart';
 import 'builtin_tmdb.dart';
+import 'radio_service.dart';
 import 'tmdb_client.dart';
 
-const String kAppVersion = '3.0.1';
+const String kAppVersion = '3.1.0';
 
 /// One unmodifiable snapshot of everything the Settings screen owns.
 @immutable
@@ -67,21 +68,83 @@ class AppSettings {
       );
 }
 
+/// Where the manga reader left off — one entry per title, newest first.
+@immutable
+class RecentManga {
+  final String mangaId;
+  final String title;
+  final String chapterId;
+  final String chapterTitle;
+  final String? coverUrl;
+  final int updatedAt;
+
+  const RecentManga({
+    required this.mangaId,
+    required this.title,
+    required this.chapterId,
+    required this.chapterTitle,
+    this.coverUrl,
+    required this.updatedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'manga_id': mangaId,
+        'title': title,
+        'chapter_id': chapterId,
+        'chapter_title': chapterTitle,
+        'cover_url': coverUrl,
+        'updated_at': updatedAt,
+      };
+
+  static RecentManga? tryFromJson(Map<String, dynamic> json) {
+    final mangaId = json['manga_id'] as String?;
+    final title = json['title'] as String?;
+    final chapterId = json['chapter_id'] as String?;
+    if (mangaId == null || title == null || chapterId == null) return null;
+    return RecentManga(
+      mangaId: mangaId,
+      title: title,
+      chapterId: chapterId,
+      chapterTitle: (json['chapter_title'] as String?) ?? '',
+      coverUrl: json['cover_url'] as String?,
+      updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// The app's single source of truth: settings, watchlist, playback progress and
 /// search history, persisted in SharedPreferences as small JSON blobs.
 class AppState extends ChangeNotifier {
-  AppState._(this._prefs, this._settings, this._watchlist, this._progress, this._searchHistory);
+  AppState._(
+    this._prefs,
+    this._settings,
+    this._watchlist,
+    this._progress,
+    this._searchHistory,
+    this._favoriteStations,
+    this._recentStations,
+    this._customStations,
+    this._recentManga,
+  );
 
   static const _settingsKey = 'praha3.settings';
   static const _watchlistKey = 'praha3.watchlist';
   static const _progressKey = 'praha3.progress';
   static const _searchKey = 'praha3.search';
+  static const _radioFavoritesKey = 'praha3.radio.favorites';
+  static const _radioRecentsKey = 'praha3.radio.recents';
+  static const _radioCustomKey = 'praha3.radio.custom';
+  static const _mangaRecentKey = 'praha3.manga.recent';
 
   final SharedPreferences _prefs;
   AppSettings _settings;
   final List<MediaItem> _watchlist;
   final Map<String, WatchProgress> _progress;
   final List<String> _searchHistory;
+  final List<RadioStation> _favoriteStations;
+  final List<RadioStation> _recentStations;
+  final List<RadioStation> _customStations;
+  final List<RecentManga> _recentManga;
 
   TmdbClient? _tmdbClient;
   String _tmdbKeyCached = '';
@@ -141,9 +204,111 @@ class AppState extends ChangeNotifier {
       history.clear();
     }
 
-    final state = AppState._(prefs, settings, watchlist, progress, history);
+    List<RadioStation> readStations(String key) {
+      final stations = <RadioStation>[];
+      try {
+        final raw = prefs.getString(key);
+        if (raw != null) {
+          for (final entry in jsonDecode(raw) as List) {
+            if (entry is Map) {
+              final station = RadioStation.tryFromJson(Map<String, dynamic>.from(entry));
+              if (station != null) stations.add(station);
+            }
+          }
+        }
+      } catch (_) {
+        stations.clear();
+      }
+      return stations;
+    }
+
+    final recentManga = <RecentManga>[];
+    try {
+      final raw = prefs.getString(_mangaRecentKey);
+      if (raw != null) {
+        for (final entry in jsonDecode(raw) as List) {
+          if (entry is Map) {
+            final item = RecentManga.tryFromJson(Map<String, dynamic>.from(entry));
+            if (item != null) recentManga.add(item);
+          }
+        }
+      }
+    } catch (_) {
+      recentManga.clear();
+    }
+
+    final state = AppState._(
+      prefs,
+      settings,
+      watchlist,
+      progress,
+      history,
+      readStations(_radioFavoritesKey),
+      readStations(_radioRecentsKey),
+      readStations(_radioCustomKey),
+      recentManga,
+    );
     PrahaMotion.reduceMotion = settings.reduceMotion;
     return state;
+  }
+
+  List<RadioStation> get favoriteStations => List.unmodifiable(_favoriteStations);
+  List<RadioStation> get recentStations => List.unmodifiable(_recentStations);
+  List<RadioStation> get customStations => List.unmodifiable(_customStations);
+  List<RecentManga> get recentManga => List.unmodifiable(_recentManga);
+
+  bool isFavoriteStation(String id) => _favoriteStations.any((station) => station.id == id);
+
+  void toggleFavoriteStation(RadioStation station) {
+    final index = _favoriteStations.indexWhere((entry) => entry.id == station.id);
+    if (index >= 0) {
+      _favoriteStations.removeAt(index);
+    } else {
+      _favoriteStations.insert(0, station);
+    }
+    _prefs.setString(_radioFavoritesKey, jsonEncode([for (final s in _favoriteStations) s.toJson()]));
+    notifyListeners();
+  }
+
+  void addRecentStation(RadioStation station) {
+    if (station.source == 'custom') return;
+    _recentStations.removeWhere((entry) => entry.id == station.id);
+    _recentStations.insert(0, station);
+    if (_recentStations.length > 12) _recentStations.removeRange(12, _recentStations.length);
+    _prefs.setString(_radioRecentsKey, jsonEncode([for (final s in _recentStations) s.toJson()]));
+    notifyListeners();
+  }
+
+  void addCustomStation({required String name, required String url}) {
+    final cleanUrl = url.trim();
+    if (cleanUrl.isEmpty) return;
+    final cleanName = name.trim().isEmpty ? cleanUrl : name.trim();
+    final station = RadioStation(
+      id: 'custom:${DateTime.now().millisecondsSinceEpoch}',
+      name: cleanName,
+      streamUrl: cleanUrl,
+      genre: 'My stream',
+      source: 'custom',
+    );
+    _customStations.insert(0, station);
+    _prefs.setString(_radioCustomKey, jsonEncode([for (final s in _customStations) s.toJson()]));
+    notifyListeners();
+  }
+
+  void removeCustomStation(String id) {
+    final before = _customStations.length;
+    _customStations.removeWhere((station) => station.id == id);
+    if (_customStations.length == before) return;
+    _prefs.setString(_radioCustomKey, jsonEncode([for (final s in _customStations) s.toJson()]));
+    notifyListeners();
+  }
+
+  void recordMangaRead(RecentManga entry) {
+    _recentManga.removeWhere((item) => item.mangaId == entry.mangaId);
+    _recentManga.insert(0, entry);
+    if (_recentManga.length > 8) _recentManga.removeRange(8, _recentManga.length);
+    _prefs.setString(_mangaRecentKey, jsonEncode([for (final item in _recentManga) item.toJson()]));
+    notifyListeners();
   }
 
   AppSettings get settings => _settings;
