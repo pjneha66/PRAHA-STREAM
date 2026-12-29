@@ -9,6 +9,7 @@ import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
 import 'extensions_screen.dart';
+import 'profiles_screen.dart';
 
 /// Settings: TMDB key, accent palette, motion, extensions, live TV playlists
 /// and the about block.
@@ -276,6 +277,32 @@ class SettingsScreen extends StatelessWidget {
                     Icon(Icons.chevron_right_rounded, color: colors.mutedDim),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const SectionHeader(title: 'Profiles', caps: true),
+            GlassCard(
+              padding: EdgeInsets.zero,
+              radius: 20,
+              child: Column(
+                children: [
+                  _LinkRow(
+                    icon: Icons.people_alt_rounded,
+                    title: 'Profiles & PIN',
+                    subtitle:
+                        '${app.profile.emoji} ${app.profile.name} · ${app.profiles.length} profile${app.profiles.length == 1 ? '' : 's'}${app.hasPin ? ' · PIN on' : ''}',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const ProfilesScreen())),
+                  ),
+                  if (app.hasPin) ...[
+                    Divider(color: colors.line, height: 1, indent: 62),
+                    _LinkRow(
+                      icon: Icons.lock_rounded,
+                      title: 'Lock now',
+                      subtitle: 'Require the PIN to come back',
+                      onTap: app.lock,
+                    ),
+                  ],
+                ],
               ),
             ),
             const SizedBox(height: 24),

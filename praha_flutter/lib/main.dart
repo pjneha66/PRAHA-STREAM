@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'services/app_state.dart';
+import 'services/download_manager.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,5 +15,6 @@ Future<void> main() async {
   ));
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final state = await AppState.load();
-  runApp(PrahaApp(state: state));
+  final downloads = await DownloadManager.load();
+  runApp(PrahaApp(state: state, downloads: downloads));
 }

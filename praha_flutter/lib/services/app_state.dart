@@ -8,11 +8,48 @@ import '../models/media_item.dart';
 import '../theme/praha_theme.dart';
 import 'builtin_tmdb.dart';
 import 'live_smart_channels.dart';
+import 'profile_pin.dart';
 import 'radio_service.dart';
 import 'tmdb_client.dart';
 import 'xtream_service.dart';
 
-const String kAppVersion = '3.3.0';
+const String kAppVersion = '3.4.0';
+
+/// One profile on this device: its own name, avatar and PIN, and its own slice
+/// of the app's data (watchlist, progress, sources, settings).
+@immutable
+class ProfileInfo {
+  final String id;
+  final String name;
+  final String emoji;
+  final String pinHash;
+
+  const ProfileInfo({required this.id, required this.name, this.emoji = '🦉', this.pinHash = ''});
+
+  bool get hasPin => pinHash.isNotEmpty;
+
+  ProfileInfo copyWith({String? name, String? emoji, String? pinHash}) => ProfileInfo(
+        id: id,
+        name: name ?? this.name,
+        emoji: emoji ?? this.emoji,
+        pinHash: pinHash ?? this.pinHash,
+      );
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'emoji': emoji, 'pin': pinHash};
+
+  static ProfileInfo? tryFromJson(Map<String, dynamic> json) {
+    final id = (json['id'] as String?)?.trim();
+    final name = (json['name'] as String?)?.trim();
+    if (id == null || id.isEmpty || name == null || name.isEmpty) return null;
+    final emoji = ((json['emoji'] as String?) ?? '🦉').trim();
+    return ProfileInfo(
+      id: id,
+      name: name,
+      emoji: emoji.isEmpty ? '🦉' : emoji,
+      pinHash: (json['pin'] as String?) ?? '',
+    );
+  }
+}
 
 /// One unmodifiable snapshot of everything the Settings screen owns.
 @immutable
@@ -114,39 +151,34 @@ class RecentManga {
   }
 }
 
-/// The app's single source of truth: settings, watchlist, playback progress and
-/// search history, persisted in SharedPreferences as small JSON blobs.
+/// The app's single source of truth: profiles, settings, watchlist, playback
+/// progress and search history, persisted in SharedPreferences as small JSON
+/// blobs. Every profile owns its own slice of keys; the default profile keeps
+/// the original `praha3.*` keys so existing data carries over untouched.
 class AppState extends ChangeNotifier {
-  AppState._(
-    this._prefs,
-    this._settings,
-    this._watchlist,
-    this._progress,
-    this._searchHistory,
-    this._favoriteStations,
-    this._recentStations,
-    this._customStations,
-    this._recentManga,
-    this._favoriteChannels,
-    this._smartRules,
-    this._xtreamPortals,
-    this._telegramChannels,
-  );
+  AppState._(this._prefs, this._profiles, this._activeId)
+      : _settings = const AppSettings(),
+        _watchlist = [],
+        _progress = {},
+        _searchHistory = [],
+        _favoriteStations = [],
+        _recentStations = [],
+        _customStations = [],
+        _recentManga = [],
+        _favoriteChannels = [],
+        _smartRules = [],
+        _xtreamPortals = [],
+        _telegramChannels = [];
 
-  static const _settingsKey = 'praha3.settings';
-  static const _watchlistKey = 'praha3.watchlist';
-  static const _progressKey = 'praha3.progress';
-  static const _searchKey = 'praha3.search';
-  static const _radioFavoritesKey = 'praha3.radio.favorites';
-  static const _radioRecentsKey = 'praha3.radio.recents';
-  static const _radioCustomKey = 'praha3.radio.custom';
-  static const _mangaRecentKey = 'praha3.manga.recent';
-  static const _liveFavoritesKey = 'praha3.live.favorites';
-  static const _liveSmartKey = 'praha3.live.smart';
-  static const _liveXtreamKey = 'praha3.live.xtream';
-  static const _telegramKey = 'praha3.telegram.channels';
+  static const String defaultProfileId = 'default';
+  static const _profilesKey = 'praha3.profiles';
+  static const _activeProfileKey = 'praha3.active_profile';
 
   final SharedPreferences _prefs;
+  List<ProfileInfo> _profiles;
+  String _activeId;
+  bool _locked = false;
+
   AppSettings _settings;
   final List<MediaItem> _watchlist;
   final Map<String, WatchProgress> _progress;
@@ -170,58 +202,112 @@ class AppState extends ChangeNotifier {
 
   /// Synchronous factory for tests and for the already-loaded bootstrap path.
   factory AppState.fromPrefs(SharedPreferences prefs) {
-    AppSettings settings;
+    final profiles = <ProfileInfo>[];
     try {
-      final raw = prefs.getString(_settingsKey);
-      settings = raw == null
-          ? const AppSettings()
-          : AppSettings.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
-    } catch (_) {
-      settings = const AppSettings();
-    }
-
-    final watchlist = <MediaItem>[];
-    try {
-      final raw = prefs.getString(_watchlistKey);
+      final raw = prefs.getString(_profilesKey);
       if (raw != null) {
         for (final entry in jsonDecode(raw) as List) {
           if (entry is Map) {
-            final item = MediaItem.fromJson(Map<String, dynamic>.from(entry));
-            if (item.title.isNotEmpty) watchlist.add(item);
+            final profile = ProfileInfo.tryFromJson(Map<String, dynamic>.from(entry));
+            if (profile != null) profiles.add(profile);
           }
         }
       }
     } catch (_) {
-      watchlist.clear();
+      profiles.clear();
+    }
+    if (!profiles.any((profile) => profile.id == defaultProfileId)) {
+      profiles.insert(0, const ProfileInfo(id: defaultProfileId, name: 'Main', emoji: '🦉'));
     }
 
-    final progress = <String, WatchProgress>{};
+    var activeId = prefs.getString(_activeProfileKey) ?? defaultProfileId;
+    if (!profiles.any((profile) => profile.id == activeId)) activeId = defaultProfileId;
+
+    final state = AppState._(prefs, profiles, activeId);
+    state._locked = state.profile.hasPin;
+    state._loadProfileData();
+    return state;
+  }
+
+  /// The key prefix for the active profile. The default profile keeps the
+  /// original keys; every other profile is namespaced under its own id.
+  String get _prefix => _activeId == defaultProfileId ? 'praha3.' : 'praha3.p.$_activeId.';
+
+  String _key(String name) => '$_prefix$name';
+
+  // ---- Profiles -------------------------------------------------------------
+
+  List<ProfileInfo> get profiles => List.unmodifiable(_profiles);
+
+  ProfileInfo get profile => _profiles.firstWhere(
+        (entry) => entry.id == _activeId,
+        orElse: () => _profiles.first,
+      );
+
+  bool get locked => _locked;
+
+  bool get hasPin => profile.hasPin;
+
+  void _saveProfiles() {
+    _prefs.setString(_profilesKey, jsonEncode([for (final entry in _profiles) entry.toJson()]));
+  }
+
+  void _loadProfileData() {
+    _tmdbClient?.dispose();
+    _tmdbClient = null;
+    _tmdbKeyCached = '';
+
     try {
-      final raw = prefs.getString(_progressKey);
+      final raw = _prefs.getString(_key('settings'));
+      _settings = raw == null
+          ? const AppSettings()
+          : AppSettings.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+    } catch (_) {
+      _settings = const AppSettings();
+    }
+
+    _watchlist.clear();
+    try {
+      final raw = _prefs.getString(_key('watchlist'));
+      if (raw != null) {
+        for (final entry in jsonDecode(raw) as List) {
+          if (entry is Map) {
+            final item = MediaItem.fromJson(Map<String, dynamic>.from(entry));
+            if (item.title.isNotEmpty) _watchlist.add(item);
+          }
+        }
+      }
+    } catch (_) {
+      _watchlist.clear();
+    }
+
+    _progress.clear();
+    try {
+      final raw = _prefs.getString(_key('progress'));
       if (raw != null) {
         (jsonDecode(raw) as Map).forEach((key, value) {
           if (key is String && value is Map) {
             final entry = WatchProgress.tryFromJson(Map<String, dynamic>.from(value));
-            if (entry != null) progress[key] = entry;
+            if (entry != null) _progress[key] = entry;
           }
         });
       }
     } catch (_) {
-      progress.clear();
+      _progress.clear();
     }
 
-    final history = <String>[];
+    _searchHistory.clear();
     try {
-      final raw = prefs.getString(_searchKey);
-      if (raw != null) history.addAll((jsonDecode(raw) as List).whereType<String>());
+      final raw = _prefs.getString(_key('search'));
+      if (raw != null) _searchHistory.addAll((jsonDecode(raw) as List).whereType<String>());
     } catch (_) {
-      history.clear();
+      _searchHistory.clear();
     }
 
     List<RadioStation> readStations(String key) {
       final stations = <RadioStation>[];
       try {
-        final raw = prefs.getString(key);
+        final raw = _prefs.getString(key);
         if (raw != null) {
           for (final entry in jsonDecode(raw) as List) {
             if (entry is Map) {
@@ -236,91 +322,184 @@ class AppState extends ChangeNotifier {
       return stations;
     }
 
-    final recentManga = <RecentManga>[];
+    _favoriteStations
+      ..clear()
+      ..addAll(readStations(_key('radio.favorites')));
+    _recentStations
+      ..clear()
+      ..addAll(readStations(_key('radio.recents')));
+    _customStations
+      ..clear()
+      ..addAll(readStations(_key('radio.custom')));
+
+    _recentManga.clear();
     try {
-      final raw = prefs.getString(_mangaRecentKey);
+      final raw = _prefs.getString(_key('manga.recent'));
       if (raw != null) {
         for (final entry in jsonDecode(raw) as List) {
           if (entry is Map) {
             final item = RecentManga.tryFromJson(Map<String, dynamic>.from(entry));
-            if (item != null) recentManga.add(item);
+            if (item != null) _recentManga.add(item);
           }
         }
       }
     } catch (_) {
-      recentManga.clear();
+      _recentManga.clear();
     }
 
-    final favoriteChannels = <IptvChannel>[];
+    _favoriteChannels.clear();
     try {
-      final raw = prefs.getString(_liveFavoritesKey);
+      final raw = _prefs.getString(_key('live.favorites'));
       if (raw != null) {
         for (final entry in jsonDecode(raw) as List) {
           if (entry is Map) {
             final channel = IptvChannel.tryFromJson(Map<String, dynamic>.from(entry));
-            if (channel != null) favoriteChannels.add(channel);
+            if (channel != null) _favoriteChannels.add(channel);
           }
         }
       }
     } catch (_) {
-      favoriteChannels.clear();
+      _favoriteChannels.clear();
     }
 
-    final smartRules = <SmartChannelRule>[];
+    _smartRules.clear();
     try {
-      final raw = prefs.getString(_liveSmartKey);
+      final raw = _prefs.getString(_key('live.smart'));
       if (raw != null) {
         for (final entry in jsonDecode(raw) as List) {
           if (entry is Map) {
             final rule = SmartChannelRule.tryFromJson(Map<String, dynamic>.from(entry));
-            if (rule != null) smartRules.add(rule);
+            if (rule != null) _smartRules.add(rule);
           }
         }
       }
     } catch (_) {
-      smartRules.clear();
+      _smartRules.clear();
     }
 
-    final portals = <XtreamPortal>[];
+    _xtreamPortals.clear();
     try {
-      final raw = prefs.getString(_liveXtreamKey);
+      final raw = _prefs.getString(_key('live.xtream'));
       if (raw != null) {
         for (final entry in jsonDecode(raw) as List) {
           if (entry is Map) {
             final portal = XtreamPortal.tryFromJson(Map<String, dynamic>.from(entry));
-            if (portal != null) portals.add(portal);
+            if (portal != null) _xtreamPortals.add(portal);
           }
         }
       }
     } catch (_) {
-      portals.clear();
+      _xtreamPortals.clear();
     }
 
-    final telegramChannels = <String>[];
+    _telegramChannels.clear();
     try {
-      final raw = prefs.getString(_telegramKey);
-      if (raw != null) telegramChannels.addAll((jsonDecode(raw) as List).whereType<String>());
+      final raw = _prefs.getString(_key('telegram.channels'));
+      if (raw != null) _telegramChannels.addAll((jsonDecode(raw) as List).whereType<String>());
     } catch (_) {
-      telegramChannels.clear();
+      _telegramChannels.clear();
     }
 
-    final state = AppState._(
-      prefs,
-      settings,
-      watchlist,
-      progress,
-      history,
-      readStations(_radioFavoritesKey),
-      readStations(_radioRecentsKey),
-      readStations(_radioCustomKey),
-      recentManga,
-      favoriteChannels,
-      smartRules,
-      portals,
-      telegramChannels,
+    PrahaMotion.reduceMotion = _settings.reduceMotion;
+  }
+
+  /// Checks a PIN against a profile's stored value and upgrades a legacy hash
+  /// to the stretched format on success.
+  bool verifyProfilePin(String id, String pin) {
+    final index = _profiles.indexWhere((entry) => entry.id == id);
+    if (index < 0) return false;
+    final target = _profiles[index];
+    if (!target.hasPin) return true;
+    if (!verifyPin(pin, target.pinHash)) return false;
+    if (!isPbkdf2Hash(target.pinHash)) {
+      _profiles[index] = target.copyWith(pinHash: hashPin(pin));
+      _saveProfiles();
+    }
+    return true;
+  }
+
+  bool unlockWithPin(String pin) {
+    if (!profile.hasPin) {
+      _locked = false;
+      notifyListeners();
+      return true;
+    }
+    if (!verifyProfilePin(_activeId, pin)) return false;
+    _locked = false;
+    notifyListeners();
+    return true;
+  }
+
+  void lock() {
+    if (!profile.hasPin) return;
+    _locked = true;
+    notifyListeners();
+  }
+
+  void switchProfile(String id, {bool unlocked = false}) {
+    if (!_profiles.any((entry) => entry.id == id)) return;
+    if (id == _activeId) {
+      if (unlocked && _locked) {
+        _locked = false;
+        notifyListeners();
+      }
+      return;
+    }
+    _activeId = id;
+    _prefs.setString(_activeProfileKey, id);
+    _locked = _profiles.firstWhere((entry) => entry.id == id).hasPin && !unlocked;
+    _loadProfileData();
+    notifyListeners();
+  }
+
+  String createProfile(String name, {String emoji = '🦉'}) {
+    final cleanName = name.trim().isEmpty ? 'Profile' : name.trim();
+    final id = 'p${DateTime.now().millisecondsSinceEpoch}';
+    _profiles.add(ProfileInfo(id: id, name: cleanName, emoji: emoji.trim().isEmpty ? '🦉' : emoji.trim()));
+    _saveProfiles();
+    switchProfile(id, unlocked: true);
+    return id;
+  }
+
+  void updateProfile(String id, {String? name, String? emoji}) {
+    final index = _profiles.indexWhere((entry) => entry.id == id);
+    if (index < 0) return;
+    final current = _profiles[index];
+    final cleanName = (name ?? current.name).trim();
+    final cleanEmoji = (emoji ?? current.emoji).trim();
+    _profiles[index] = current.copyWith(
+      name: cleanName.isEmpty ? current.name : cleanName,
+      emoji: cleanEmoji.isEmpty ? current.emoji : cleanEmoji,
     );
-    PrahaMotion.reduceMotion = settings.reduceMotion;
-    return state;
+    _saveProfiles();
+    notifyListeners();
+  }
+
+  /// Sets (or clears, with an empty value) a profile's PIN.
+  void setProfilePin(String id, String pin) {
+    final index = _profiles.indexWhere((entry) => entry.id == id);
+    if (index < 0) return;
+    final clean = pin.trim();
+    _profiles[index] = _profiles[index].copyWith(pinHash: clean.isEmpty ? '' : hashPin(clean));
+    _saveProfiles();
+    if (clean.isEmpty && id == _activeId) _locked = false;
+    notifyListeners();
+  }
+
+  void deleteProfile(String id) {
+    if (id == defaultProfileId) return;
+    if (!_profiles.any((entry) => entry.id == id)) return;
+    _profiles.removeWhere((entry) => entry.id == id);
+    _saveProfiles();
+    final prefix = 'praha3.p.$id.';
+    for (final key in _prefs.getKeys().where((key) => key.startsWith(prefix)).toList()) {
+      _prefs.remove(key);
+    }
+    if (id == _activeId) {
+      switchProfile(defaultProfileId, unlocked: true);
+    } else {
+      notifyListeners();
+    }
   }
 
   List<IptvChannel> get favoriteChannels => List.unmodifiable(_favoriteChannels);
@@ -337,7 +516,7 @@ class AppState extends ChangeNotifier {
     } else {
       _favoriteChannels.insert(0, channel);
     }
-    _prefs.setString(_liveFavoritesKey, jsonEncode([for (final c in _favoriteChannels) c.toJson()]));
+    _prefs.setString(_key('live.favorites'), jsonEncode([for (final c in _favoriteChannels) c.toJson()]));
     notifyListeners();
   }
 
@@ -355,7 +534,7 @@ class AppState extends ChangeNotifier {
     _smartRules
       ..clear()
       ..addAll(next);
-    _prefs.setString(_liveSmartKey, jsonEncode([for (final r in _smartRules) r.toJson()]));
+    _prefs.setString(_key('live.smart'), jsonEncode([for (final r in _smartRules) r.toJson()]));
     notifyListeners();
   }
 
@@ -363,7 +542,7 @@ class AppState extends ChangeNotifier {
     final before = _smartRules.length;
     _smartRules.removeWhere((rule) => rule.id == id);
     if (_smartRules.length == before) return;
-    _prefs.setString(_liveSmartKey, jsonEncode([for (final r in _smartRules) r.toJson()]));
+    _prefs.setString(_key('live.smart'), jsonEncode([for (final r in _smartRules) r.toJson()]));
     notifyListeners();
   }
 
@@ -379,7 +558,7 @@ class AppState extends ChangeNotifier {
       password: password.trim(),
     );
     _xtreamPortals.add(portal);
-    _prefs.setString(_liveXtreamKey, jsonEncode([for (final p in _xtreamPortals) p.toJson()]));
+    _prefs.setString(_key('live.xtream'), jsonEncode([for (final p in _xtreamPortals) p.toJson()]));
     notifyListeners();
   }
 
@@ -387,7 +566,7 @@ class AppState extends ChangeNotifier {
     final before = _xtreamPortals.length;
     _xtreamPortals.removeWhere((portal) => portal.id == id);
     if (_xtreamPortals.length == before) return;
-    _prefs.setString(_liveXtreamKey, jsonEncode([for (final p in _xtreamPortals) p.toJson()]));
+    _prefs.setString(_key('live.xtream'), jsonEncode([for (final p in _xtreamPortals) p.toJson()]));
     notifyListeners();
   }
 
@@ -395,7 +574,7 @@ class AppState extends ChangeNotifier {
     final clean = channel.trim().replaceFirst(RegExp(r'^@'), '');
     if (clean.isEmpty || _telegramChannels.any((c) => c.toLowerCase() == clean.toLowerCase())) return;
     _telegramChannels.insert(0, clean);
-    _prefs.setString(_telegramKey, jsonEncode(_telegramChannels));
+    _prefs.setString(_key('telegram.channels'), jsonEncode(_telegramChannels));
     notifyListeners();
   }
 
@@ -403,7 +582,7 @@ class AppState extends ChangeNotifier {
     final before = _telegramChannels.length;
     _telegramChannels.removeWhere((c) => c.toLowerCase() == channel.toLowerCase());
     if (_telegramChannels.length == before) return;
-    _prefs.setString(_telegramKey, jsonEncode(_telegramChannels));
+    _prefs.setString(_key('telegram.channels'), jsonEncode(_telegramChannels));
     notifyListeners();
   }
 
@@ -421,7 +600,7 @@ class AppState extends ChangeNotifier {
     } else {
       _favoriteStations.insert(0, station);
     }
-    _prefs.setString(_radioFavoritesKey, jsonEncode([for (final s in _favoriteStations) s.toJson()]));
+    _prefs.setString(_key('radio.favorites'), jsonEncode([for (final s in _favoriteStations) s.toJson()]));
     notifyListeners();
   }
 
@@ -430,7 +609,7 @@ class AppState extends ChangeNotifier {
     _recentStations.removeWhere((entry) => entry.id == station.id);
     _recentStations.insert(0, station);
     if (_recentStations.length > 12) _recentStations.removeRange(12, _recentStations.length);
-    _prefs.setString(_radioRecentsKey, jsonEncode([for (final s in _recentStations) s.toJson()]));
+    _prefs.setString(_key('radio.recents'), jsonEncode([for (final s in _recentStations) s.toJson()]));
     notifyListeners();
   }
 
@@ -446,7 +625,7 @@ class AppState extends ChangeNotifier {
       source: 'custom',
     );
     _customStations.insert(0, station);
-    _prefs.setString(_radioCustomKey, jsonEncode([for (final s in _customStations) s.toJson()]));
+    _prefs.setString(_key('radio.custom'), jsonEncode([for (final s in _customStations) s.toJson()]));
     notifyListeners();
   }
 
@@ -454,7 +633,7 @@ class AppState extends ChangeNotifier {
     final before = _customStations.length;
     _customStations.removeWhere((station) => station.id == id);
     if (_customStations.length == before) return;
-    _prefs.setString(_radioCustomKey, jsonEncode([for (final s in _customStations) s.toJson()]));
+    _prefs.setString(_key('radio.custom'), jsonEncode([for (final s in _customStations) s.toJson()]));
     notifyListeners();
   }
 
@@ -462,7 +641,7 @@ class AppState extends ChangeNotifier {
     _recentManga.removeWhere((item) => item.mangaId == entry.mangaId);
     _recentManga.insert(0, entry);
     if (_recentManga.length > 8) _recentManga.removeRange(8, _recentManga.length);
-    _prefs.setString(_mangaRecentKey, jsonEncode([for (final item in _recentManga) item.toJson()]));
+    _prefs.setString(_key('manga.recent'), jsonEncode([for (final item in _recentManga) item.toJson()]));
     notifyListeners();
   }
 
@@ -504,7 +683,7 @@ class AppState extends ChangeNotifier {
 
   void _saveSettings() {
     PrahaMotion.reduceMotion = _settings.reduceMotion;
-    _prefs.setString(_settingsKey, jsonEncode(_settings.toJson()));
+    _prefs.setString(_key('settings'), jsonEncode(_settings.toJson()));
     notifyListeners();
   }
 
@@ -552,7 +731,7 @@ class AppState extends ChangeNotifier {
       _watchlist.insert(0, item);
       added = true;
     }
-    _prefs.setString(_watchlistKey, jsonEncode(_watchlist.map((e) => e.toJson()).toList()));
+    _prefs.setString(_key('watchlist'), jsonEncode(_watchlist.map((e) => e.toJson()).toList()));
     notifyListeners();
     return added;
   }
@@ -561,7 +740,7 @@ class AppState extends ChangeNotifier {
     final before = _watchlist.length;
     _watchlist.removeWhere((entry) => entry.key == item.key);
     if (_watchlist.length == before) return;
-    _prefs.setString(_watchlistKey, jsonEncode(_watchlist.map((e) => e.toJson()).toList()));
+    _prefs.setString(_key('watchlist'), jsonEncode(_watchlist.map((e) => e.toJson()).toList()));
     notifyListeners();
   }
 
@@ -591,14 +770,14 @@ class AppState extends ChangeNotifier {
       }
     }
     final payload = {for (final entry in _progress.entries) entry.key: entry.value.toJson()};
-    _prefs.setString(_progressKey, jsonEncode(payload));
+    _prefs.setString(_key('progress'), jsonEncode(payload));
     notifyListeners();
   }
 
   void clearProgress(MediaItem item) {
     if (_progress.remove(item.key) == null) return;
     final payload = {for (final entry in _progress.entries) entry.key: entry.value.toJson()};
-    _prefs.setString(_progressKey, jsonEncode(payload));
+    _prefs.setString(_key('progress'), jsonEncode(payload));
     notifyListeners();
   }
 
@@ -610,14 +789,14 @@ class AppState extends ChangeNotifier {
     _searchHistory.remove(clean);
     _searchHistory.insert(0, clean);
     if (_searchHistory.length > 10) _searchHistory.removeRange(10, _searchHistory.length);
-    _prefs.setString(_searchKey, jsonEncode(_searchHistory));
+    _prefs.setString(_key('search'), jsonEncode(_searchHistory));
     notifyListeners();
   }
 
   void clearSearchHistory() {
     if (_searchHistory.isEmpty) return;
     _searchHistory.clear();
-    _prefs.setString(_searchKey, jsonEncode(_searchHistory));
+    _prefs.setString(_key('search'), jsonEncode(_searchHistory));
     notifyListeners();
   }
 

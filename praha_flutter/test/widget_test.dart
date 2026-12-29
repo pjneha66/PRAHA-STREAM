@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:praha_stream/app.dart';
 import 'package:praha_stream/services/app_state.dart';
+import 'package:praha_stream/services/download_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<AppState> _state({String accent = 'aurora'}) async {
@@ -21,7 +23,7 @@ void main() {
 
     final state = await _state();
     expect(state.usingBuiltInTmdb, isTrue);
-    await tester.pumpWidget(PrahaApp(state: state));
+    await tester.pumpWidget(PrahaApp(state: state, downloads: await DownloadManager.load(directory: Directory.systemTemp)));
     // The test HTTP client answers 400 to every request, so Home moves from its
     // skeleton to the retry card without ever showing the "Connect TMDB" setup.
     await tester.pumpAndSettle();
@@ -45,7 +47,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final state = await _state();
-    await tester.pumpWidget(PrahaApp(state: state));
+    await tester.pumpWidget(PrahaApp(state: state, downloads: await DownloadManager.load(directory: Directory.systemTemp)));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.explore_outlined));
@@ -82,7 +84,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final state = await _state();
-    await tester.pumpWidget(PrahaApp(state: state));
+    await tester.pumpWidget(PrahaApp(state: state, downloads: await DownloadManager.load(directory: Directory.systemTemp)));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.bookmark_outline_rounded));

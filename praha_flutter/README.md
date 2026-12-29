@@ -1,4 +1,4 @@
-# PRAHA STREAM — Flutter (v3.3.0, preview)
+# PRAHA STREAM — Flutter (v3.4.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
@@ -8,10 +8,24 @@ build signed with the release key installs straight over the old Capacitor app.
 > app with every release, but is not at parity yet. The complete PRAHA STREAM is
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
 > `android/`) — nothing there was removed.
-> Not yet ported to Flutter: Comics, Novels (LNReader plugins), the rest of the
-> manga sites (MangaDex is the reader so far), Downloads, Dub Studio,
-> profiles/PIN, CloudStream/Nuvio/Hikari extensions and the native
-> mpv/Media3/TorrServer stack.
+> Not yet ported to Flutter: Novels (LNReader plugins), Dub Studio,
+> CloudStream/Nuvio/Hikari extensions and the native mpv/Media3/TorrServer stack.
+>
+> Ported in 3.4.0: **Profiles & PIN** (several profiles each with its own
+> library, sources, settings and 4–8 digit PIN — PBKDF2-HMAC-SHA-256 with a
+> per-PIN salt, legacy SHA-256 digests still accepted and upgraded on first
+> unlock; lock screen with keypad, profile picker, switch/rename/delete);
+> **Downloads** (Gopeed's engine decisions in Dart: 16-connection ranges with a
+> 1 MB floor, resume from the bytes on disk, a queue with a running limit,
+> doubling retry waits, live speed/ETA, pause/resume/remove, files kept in the
+> app documents folder and played from the player; a download button on every
+> stream source); **Comics** (Comick gateway: multi-source NDJSON search with a
+> source filter, chapter lists, page scraping with the largest-directory rule
+> and a vertical reader); and **the full manga roster** — all 308 sites from
+> VyseTV's roster with ported engines (Madara, MangaThemesia, OneSeries,
+> BloggerSite, GigaViewer, FoOlSlide, Guya, MangaPark, MangaBats, MangaKatana,
+> MangaTown, FlameComics, FoxHere, MangaHubSite with AES-GCM sealed lists, and
+> MANGA Plus with protobuf, device registration and signed picture headers).
 >
 > Ported in 3.1.0: the **More** hub and five sections — **Radio** (SomaFM +
 > Radio Browser, favourites/recents/custom streams, audioplayers playback),
@@ -36,7 +50,7 @@ build signed with the release key installs straight over the old Capacitor app.
 > in release order); and **Telegram** (public t.me channel video previews with
 > saved channels, Load older and in-app playback).
 
-## What is in 3.3.0
+## What is in 3.4.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a

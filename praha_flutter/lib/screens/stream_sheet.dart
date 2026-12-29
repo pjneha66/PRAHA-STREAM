@@ -6,11 +6,13 @@ import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/addon_client.dart';
 import '../services/app_state.dart';
+import '../services/download_manager.dart';
 import '../services/stream_rank.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
+import 'downloads_screen.dart';
 import 'extensions_screen.dart';
 import 'player_screen.dart';
 
@@ -90,6 +92,27 @@ class _StreamSheetState extends State<StreamSheet> {
 
   String? get _episodeLabel =>
       widget.season != null && widget.episode != null ? 'S${widget.season} · E${widget.episode}' : null;
+
+  void _download(StreamSource stream) {
+    final url = stream.url;
+    if (url == null) return;
+    final manager = context.read<DownloadManager>();
+    final title = [widget.media.title, ?_episodeLabel].join(' · ');
+    final id = manager.enqueue(
+      url,
+      title: title,
+      headers: stream.headers,
+      subtitle: [_episodeLabel, stream.addonName].whereType<String>().join(' · '),
+      posterUrl: widget.media.posterUrl,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(id == null ? 'That source is already in your downloads.' : 'Download started — find it under Downloads.')),
+    );
+  }
+
+  void _openDownloads() {
+    Navigator.of(context).push(prahaRoute(const DownloadsScreen()));
+  }
 
   void _openExtensions() {
     final navigator = Navigator.of(context);
@@ -178,6 +201,8 @@ class _StreamSheetState extends State<StreamSheet> {
                         ],
                       ),
                     ),
+                    GlassIconButton(icon: Icons.download_rounded, size: 38, iconSize: 18, tooltip: 'Downloads', onTap: _openDownloads),
+                    const SizedBox(width: 6),
                     GlassIconButton(icon: Icons.refresh_rounded, size: 38, iconSize: 18, tooltip: 'Refresh', onTap: _loading ? null : _load),
                     const SizedBox(width: 6),
                     GlassIconButton(
@@ -265,6 +290,7 @@ class _StreamSheetState extends State<StreamSheet> {
             stream: stream,
             insight: insight,
             onTap: () => _play(index),
+            onDownload: stream.playable && stream.url != null ? () => _download(stream) : null,
           ),
         );
       },
@@ -273,11 +299,12 @@ class _StreamSheetState extends State<StreamSheet> {
 }
 
 class _StreamTile extends StatelessWidget {
-  const _StreamTile({required this.stream, required this.insight, required this.onTap});
+  const _StreamTile({required this.stream, required this.insight, required this.onTap, this.onDownload});
 
   final StreamSource stream;
   final StreamInsight insight;
   final VoidCallback onTap;
+  final VoidCallback? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -351,13 +378,20 @@ class _StreamTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Icon(
-              stream.playable ? Icons.play_circle_fill_rounded : Icons.cloud_outlined,
-              color: stream.playable ? colors.accent : colors.mutedDim,
-              size: 28,
-            ),
+          Column(
+            children: [
+              if (onDownload != null)
+                GlassIconButton(icon: Icons.download_rounded, size: 34, iconSize: 16, tooltip: 'Download', onTap: onDownload),
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  stream.playable ? Icons.play_circle_fill_rounded : Icons.cloud_outlined,
+                  color: stream.playable ? colors.accent : colors.mutedDim,
+                  size: 28,
+                ),
+              ),
+            ],
           ),
         ],
       ),

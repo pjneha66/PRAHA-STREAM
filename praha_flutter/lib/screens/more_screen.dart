@@ -6,11 +6,14 @@ import '../widgets/glass.dart';
 import 'anime_screen.dart';
 import 'audiobooks_screen.dart';
 import 'books_screen.dart';
+import 'comics_screen.dart';
+import 'downloads_screen.dart';
 import 'collections_screen.dart';
 import 'calendar_screen.dart';
 import 'extensions_screen.dart';
 import 'manga_screen.dart';
 import 'music_screen.dart';
+import 'profiles_screen.dart';
 import 'radio_screen.dart';
 import 'settings_screen.dart';
 import 'telegram_screen.dart';
@@ -42,12 +45,15 @@ class MoreScreen extends StatelessWidget {
       _MoreEntry('Music', 'Audius free full tracks & queue player', Icons.music_note_rounded, (_) => const MusicScreen()),
       _MoreEntry('Audiobooks', 'LibriVox free audiobooks & chapter player', Icons.headphones_rounded, (_) => const AudiobooksScreen()),
       _MoreEntry('Radio', 'SomaFM & Radio Browser stations', Icons.radio_rounded, (_) => const RadioScreen()),
-      _MoreEntry('Manga', 'MangaDex catalog, chapters & reader', Icons.menu_book_rounded, (_) => const MangaScreen()),
+      _MoreEntry('Manga', 'MangaDex + 308 roster sites & readers', Icons.menu_book_rounded, (_) => const MangaScreen()),
+      _MoreEntry('Comics', 'Comick multi-source search & reader', Icons.collections_bookmark_rounded, (_) => const ComicsScreen()),
       _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
       _MoreEntry('Shorts', 'Short films from your addons', Icons.movie_creation_rounded, (_) => const ShortsScreen()),
       _MoreEntry('Calendar', 'Anime, film & series releases', Icons.calendar_month_rounded, (_) => const CalendarScreen()),
       _MoreEntry('Collections', 'Franchises, universes & TMDB collections', Icons.layers_rounded, (_) => const CollectionsScreen()),
       _MoreEntry('Telegram', 'Public channel videos from t.me', Icons.telegram_rounded, (_) => const TelegramScreen()),
+      _MoreEntry('Downloads', 'Offline files, multi-connection engine', Icons.download_rounded, (_) => const DownloadsScreen()),
+      _MoreEntry('Profiles', 'Switching, avatars and PIN locks', Icons.people_alt_rounded, (_) => const ProfilesScreen()),
       _MoreEntry('Extensions', 'Stremio addons: install & manage', Icons.extension_rounded, (_) => const ExtensionsScreen()),
       _MoreEntry(
         'Settings',
@@ -101,7 +107,7 @@ class MoreScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Comics · Novels · the rest of the manga sites · Downloads · Dub Studio · profiles/PIN · CloudStream, Nuvio & Hikari extensions · the native mpv/Media3 stack',
+                  'Novels (LNReader plugins) · Dub Studio · CloudStream, Nuvio & Hikari extensions · the native mpv/Media3/TorrServer stack',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],

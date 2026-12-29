@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -145,11 +146,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
     await _disposeController();
     final source = widget.queue[_index];
-    final controller = VideoPlayerController.networkUrl(
-      Uri.parse(source.url),
-      httpHeaders: source.headers,
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
-    );
+    final isLocal = source.url.startsWith('/') || source.url.startsWith('file://');
+    final localFile = isLocal
+        ? File(source.url.startsWith('file://') ? Uri.parse(source.url).toFilePath() : source.url)
+        : null;
+    final controller = localFile != null
+        ? VideoPlayerController.file(localFile, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false))
+        : VideoPlayerController.networkUrl(
+            Uri.parse(source.url),
+            httpHeaders: source.headers,
+            videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+          );
     _controller = controller;
     controller.addListener(_onTick);
     try {
