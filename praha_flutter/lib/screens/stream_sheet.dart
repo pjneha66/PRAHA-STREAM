@@ -6,7 +6,10 @@ import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/addon_client.dart';
 import '../services/app_state.dart';
+import '../services/debrid_service.dart';
 import '../services/download_manager.dart';
+import '../services/embed_providers.dart';
+import '../services/film_engines.dart';
 import '../services/nuvio_service.dart';
 import '../services/torr_server_service.dart';
 import '../services/stream_rank.dart';
@@ -15,6 +18,7 @@ import '../widgets/glass.dart';
 import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import 'downloads_screen.dart';
+import 'embed_player_screen.dart';
 import 'extensions_screen.dart';
 import 'player_screen.dart';
 
@@ -38,6 +42,7 @@ class _StreamSheetState extends State<StreamSheet> {
   int _addonCount = 0;
   String? _error;
   List<StreamSource> _streams = const [];
+  List<ScrapeFailure> _scrapeFailures = const [];
 
   @override
   void initState() {
@@ -47,30 +52,110 @@ class _StreamSheetState extends State<StreamSheet> {
     });
   }
 
+  String? get _tmdbId => widget.media.id > 0 ? '${widget.media.id}' : null;
+
+  String? get _imdbId =>
+      widget.media.imdbId ?? (widget.media.stremioId.startsWith('tt') ? widget.media.stremioId : null);
+
+  bool get _isSeries => widget.media.type == MediaType.tv || widget.season != null;
+
+  /// The embed presets as stream rows, already rendered to their provider URL.
+  List<StreamSource> _embedStreams() {
+    final out = <StreamSource>[];
+    final season = widget.season ?? 1;
+    final episode = widget.episode ?? 1;
+    for (final provider in embedPresets) {
+      try {
+        final url = buildEmbedUrl(
+          provider,
+          isSeries: _isSeries,
+          tmdbId: _tmdbId,
+          imdbId: _imdbId,
+          season: season,
+          episode: episode,
+        );
+        out.add(StreamSource(
+          addonName: 'Embed · ${provider.name}',
+          addonId: 'embed:${provider.id}',
+          name: provider.name,
+          title: provider.name,
+          description: 'In-app embed player',
+          url: url,
+          format: 'embed',
+          sourceType: 'embed',
+        ));
+      } on FormatException {
+        // This provider needs an id the title does not have.
+      }
+    }
+    return out;
+  }
+
   Future<void> _load() async {
     final app = context.read<AppState>();
+    final settings = app.settings;
+    final media = widget.media;
     final addons = app.addons.where((addon) => addon.enabled && addon.supportsStreams).toList();
     final nuvioService = NuvioService();
     final nuvioRepos = (await nuvioService.repositories()).where((repo) => repo.enabled).toList();
     final hasNuvio = nuvioRepos.any((repo) => repo.scrapers.any((scraper) => scraper.enabled));
+
+    final tmdbId = _tmdbId;
+    final filmQuery = FilmQuery(
+      id: tmdbId ?? _imdbId ?? media.key,
+      title: media.title,
+      year: media.year.isEmpty ? null : media.year,
+      imdbId: _imdbId,
+      season: widget.season,
+      episode: widget.episode,
+      anime: media.genres.any((genre) => genre.toLowerCase() == 'animation'),
+    );
+    var scraperIds = <String>[];
+    if (settings.useFilmScrapers && (tmdbId != null || _imdbId != null) && media.title.isNotEmpty) {
+      try {
+        final catalog = await FilmEngines.sources();
+        final disabled = settings.disabledFilmSources.toSet();
+        final isEpisode = widget.season != null;
+        scraperIds = [
+          for (final source in catalog)
+            if (!disabled.contains(source.id) &&
+                !(source.filmsOnly && isEpisode) &&
+                !(source.showsOnly && !isEpisode) &&
+                !(source.animeOnly && !filmQuery.anime))
+              source.id,
+        ];
+      } catch (_) {
+        scraperIds = const [];
+      }
+    }
+    final canScrape = scraperIds.isNotEmpty;
+    final canPlaytorrio = settings.usePlaytorrio && (tmdbId != null || _imdbId != null);
+    final embeds = _embedStreams();
+    final sourceCount = addons.length +
+        (hasNuvio ? 1 : 0) +
+        (canScrape ? scraperIds.length : 0) +
+        (canPlaytorrio ? 1 : 0) +
+        embeds.length;
+
     setState(() {
       _loading = true;
       _error = null;
-      _noAddons = addons.isEmpty && !hasNuvio;
-      _addonCount = addons.length + (hasNuvio ? 1 : 0);
+      _noAddons = sourceCount == 0;
+      _addonCount = sourceCount;
+      _scrapeFailures = const [];
     });
-    if (addons.isEmpty && !hasNuvio) {
+    if (sourceCount == 0) {
       nuvioService.dispose();
       if (mounted) setState(() => _loading = false);
       return;
     }
     final client = AddonClient();
     try {
-      final id = widget.media.stremioId +
+      final id = media.stremioId +
           (widget.season != null && widget.episode != null ? ':${widget.season}:${widget.episode}' : '');
       final addonFuture = Future.wait(addons.map((addon) async {
         try {
-          return await client.fetchStreams(addon, type: widget.media.stremioType, id: id);
+          return await client.fetchStreams(addon, type: media.stremioType, id: id);
         } catch (_) {
           return <StreamSource>[];
         }
@@ -79,8 +164,8 @@ class _StreamSheetState extends State<StreamSheet> {
           ? nuvioService
               .findStreams(
                 nuvioRepos,
-                tmdbId: '${widget.media.id}',
-                mediaType: widget.media.type == MediaType.movie ? 'movie' : 'series',
+                tmdbId: '${media.id}',
+                mediaType: media.type == MediaType.movie ? 'movie' : 'series',
                 season: widget.season,
                 episode: widget.episode,
                 tmdbKey: app.tmdbKey,
@@ -88,16 +173,40 @@ class _StreamSheetState extends State<StreamSheet> {
               .then((result) => result.streams)
               .catchError((_) => <StreamSource>[])
           : Future.value(<StreamSource>[]);
+      final scraperFuture = canScrape
+          ? FilmEngines.scrape(
+              query: filmQuery,
+              tmdbKey: app.tmdbKey,
+              enabledIds: scraperIds,
+            ).catchError((_) => const FilmScrapeResult(streams: [], failures: []))
+          : Future.value(const FilmScrapeResult(streams: [], failures: []));
+      final playtorrioFuture = canPlaytorrio
+          ? FilmEngines.playtorrio(
+              title: media.title,
+              isSeries: _isSeries,
+              tmdbId: tmdbId,
+              year: media.year,
+              season: widget.season,
+              episode: widget.episode,
+              tmdbKey: app.tmdbKey,
+            ).catchError((_) => <StreamSource>[])
+          : Future.value(<StreamSource>[]);
       final lists = await addonFuture;
       final nuvioStreams = await nuvioFuture;
+      final scraped = await scraperFuture;
+      final playtorrio = await playtorrioFuture;
       final combined = <StreamSource>[];
       for (final list in lists) {
         combined.addAll(list);
       }
       combined.addAll(nuvioStreams);
+      combined.addAll(scraped.streams);
+      combined.addAll(playtorrio);
+      combined.addAll(embeds);
       if (!mounted) return;
       setState(() {
         _streams = rankStreams(combined);
+        _scrapeFailures = scraped.failures;
         _loading = false;
       });
     } catch (_) {
@@ -143,13 +252,15 @@ class _StreamSheetState extends State<StreamSheet> {
     navigator.push(prahaRoute(const ExtensionsScreen()));
   }
 
+  bool _isEmbed(StreamSource stream) => stream.format == 'embed' || stream.sourceType == 'embed';
+
   bool _isHttpPlayable(StreamSource stream) {
     final url = stream.url;
-    return url != null && RegExp(r'^https?://').hasMatch(url);
+    return url != null && !_isEmbed(stream) && RegExp(r'^https?://').hasMatch(url);
   }
 
   bool _isTorrent(StreamSource stream) {
-    if (_isHttpPlayable(stream)) return false;
+    if (_isHttpPlayable(stream) || _isEmbed(stream)) return false;
     final url = stream.url ?? '';
     return url.startsWith('magnet:') || stream.infoHash != null;
   }
@@ -166,6 +277,17 @@ class _StreamSheetState extends State<StreamSheet> {
 
   Future<void> _play(int streamIndex) async {
     final selected = _streams[streamIndex];
+    final navigator = Navigator.of(context);
+    if (_isEmbed(selected)) {
+      navigator.push(prahaRoute(EmbedPlayerScreen(
+        media: widget.media,
+        providerName: selected.addonName.replaceFirst('Embed · ', ''),
+        url: selected.url!,
+        season: widget.season,
+        episode: widget.episode,
+      )));
+      return;
+    }
     final playable = <PlaybackSource>[];
     var initialIndex = 0;
     for (var i = 0; i < _streams.length; i++) {
@@ -181,9 +303,42 @@ class _StreamSheetState extends State<StreamSheet> {
       );
       return;
     }
-    final navigator = Navigator.of(context);
     if (isTorrent) {
+      final app = context.read<AppState>();
       final messenger = ScaffoldMessenger.of(context);
+      final provider = app.settings.debridProvider;
+      final debridKey = app.settings.debridKey.trim();
+      if (provider != 'none' && debridKey.isNotEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text('Resolving with ${debridLabel(provider)}…')));
+        final debrid = DebridService();
+        try {
+          final resolved = await debrid.resolveStream(selected, provider, debridKey);
+          if (!mounted) return;
+          messenger.hideCurrentSnackBar();
+          navigator.pop();
+          navigator.push(prahaRoute(PlayerScreen(
+            queue: [
+              PlaybackSource(
+                url: resolved.url!,
+                mediaTitle: widget.media.title,
+                subtitle: [?_episodeLabel, resolved.addonName].join(' · '),
+                sourceName: resolved.addonName,
+                media: widget.media,
+                episodeLabel: _episodeLabel,
+                headers: resolved.headers,
+              ),
+              ...playable,
+            ],
+          )));
+          return;
+        } catch (error) {
+          final message = error is DebridException ? error.message : 'Debrid could not resolve that torrent.';
+          messenger.hideCurrentSnackBar();
+          messenger.showSnackBar(SnackBar(content: Text('$message Falling back to TorrServer.')));
+        } finally {
+          debrid.dispose();
+        }
+      }
       messenger.showSnackBar(const SnackBar(content: Text('Starting TorrServer and fetching the torrent…')));
       try {
         final title = [
@@ -271,7 +426,8 @@ class _StreamSheetState extends State<StreamSheet> {
                             [
                               widget.media.title,
                               ?_episodeLabel,
-                              if (_addonCount > 0) '$_addonCount addon${_addonCount == 1 ? '' : 's'}',
+                              if (_addonCount > 0) '$_addonCount source${_addonCount == 1 ? '' : 's'}',
+                              if (_scrapeFailures.isNotEmpty) '${_scrapeFailures.length} failed',
                             ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -333,8 +489,8 @@ class _StreamSheetState extends State<StreamSheet> {
         children: [
           EmptyState(
             icon: Icons.extension_rounded,
-            title: 'No stream addons yet',
-            message: 'Add a Stremio stream addon — Torrentio, for example — and PRAHA will rank its sources for every title automatically.',
+            title: 'No sources available',
+            message: 'Add a Stremio stream addon or turn on the built-in scrapers in Settings → Sources.',
             action: GradientButton(label: 'Manage extensions', icon: Icons.add_rounded, onTap: _openExtensions),
           ),
         ],
@@ -348,7 +504,7 @@ class _StreamSheetState extends State<StreamSheet> {
           EmptyState(
             icon: Icons.search_off_rounded,
             title: 'No sources found',
-            message: 'Your addons answered but listed nothing for this title. Another addon may have it.',
+            message: 'Your addons and scrapers answered but listed nothing for this title. Another addon or a scraper may have it.',
             action: GradientButton(label: 'Refresh', icon: Icons.refresh_rounded, onTap: _load),
           ),
         ],

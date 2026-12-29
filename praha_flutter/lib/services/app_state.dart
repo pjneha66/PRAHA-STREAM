@@ -8,12 +8,13 @@ import '../models/media_item.dart';
 import '../theme/praha_theme.dart';
 import 'builtin_tmdb.dart';
 import 'live_smart_channels.dart';
+import 'mdblist_service.dart';
 import 'profile_pin.dart';
 import 'radio_service.dart';
 import 'tmdb_client.dart';
 import 'xtream_service.dart';
 
-const String kAppVersion = '3.7.0';
+const String kAppVersion = '3.8.0';
 
 /// One profile on this device: its own name, avatar and PIN, and its own slice
 /// of the app's data (watchlist, progress, sources, settings).
@@ -60,6 +61,17 @@ class AppSettings {
   final bool preferMpv;
   final List<Addon> addons;
   final List<String> playlists;
+  final bool useFilmScrapers;
+  final List<String> disabledFilmSources;
+  final bool usePlaytorrio;
+  final String debridProvider;
+  final String debridKey;
+  final String mdblistKey;
+  final String traktToken;
+  final String traktClientId;
+  final String simklToken;
+  final String simklClientId;
+  final String updateChannel;
 
   const AppSettings({
     this.tmdbKey = '',
@@ -68,6 +80,17 @@ class AppSettings {
     this.preferMpv = false,
     this.addons = const [],
     this.playlists = const [],
+    this.useFilmScrapers = true,
+    this.disabledFilmSources = const [],
+    this.usePlaytorrio = true,
+    this.debridProvider = 'none',
+    this.debridKey = '',
+    this.mdblistKey = '',
+    this.traktToken = '',
+    this.traktClientId = '',
+    this.simklToken = '',
+    this.simklClientId = '',
+    this.updateChannel = 'beta',
   });
 
   PrahaPalette get palette => PrahaPalette.byId(accentId);
@@ -79,6 +102,17 @@ class AppSettings {
     bool? preferMpv,
     List<Addon>? addons,
     List<String>? playlists,
+    bool? useFilmScrapers,
+    List<String>? disabledFilmSources,
+    bool? usePlaytorrio,
+    String? debridProvider,
+    String? debridKey,
+    String? mdblistKey,
+    String? traktToken,
+    String? traktClientId,
+    String? simklToken,
+    String? simklClientId,
+    String? updateChannel,
   }) =>
       AppSettings(
         tmdbKey: tmdbKey ?? this.tmdbKey,
@@ -87,6 +121,17 @@ class AppSettings {
         preferMpv: preferMpv ?? this.preferMpv,
         addons: addons ?? this.addons,
         playlists: playlists ?? this.playlists,
+        useFilmScrapers: useFilmScrapers ?? this.useFilmScrapers,
+        disabledFilmSources: disabledFilmSources ?? this.disabledFilmSources,
+        usePlaytorrio: usePlaytorrio ?? this.usePlaytorrio,
+        debridProvider: debridProvider ?? this.debridProvider,
+        debridKey: debridKey ?? this.debridKey,
+        mdblistKey: mdblistKey ?? this.mdblistKey,
+        traktToken: traktToken ?? this.traktToken,
+        traktClientId: traktClientId ?? this.traktClientId,
+        simklToken: simklToken ?? this.simklToken,
+        simklClientId: simklClientId ?? this.simklClientId,
+        updateChannel: updateChannel ?? this.updateChannel,
       );
 
   Map<String, dynamic> toJson() => {
@@ -96,6 +141,17 @@ class AppSettings {
         'prefer_mpv': preferMpv,
         'addons': addons.map((a) => a.toJson()).toList(),
         'playlists': playlists,
+        'use_film_scrapers': useFilmScrapers,
+        'disabled_film_sources': disabledFilmSources,
+        'use_playtorrio': usePlaytorrio,
+        'debrid_provider': debridProvider,
+        'debrid_key': debridKey,
+        'mdblist_key': mdblistKey,
+        'trakt_token': traktToken,
+        'trakt_client_id': traktClientId,
+        'simkl_token': simklToken,
+        'simkl_client_id': simklClientId,
+        'update_channel': updateChannel,
       };
 
   static AppSettings fromJson(Map<String, dynamic> json) => AppSettings(
@@ -110,6 +166,18 @@ class AppSettings {
                 .toList() ??
             const [],
         playlists: (json['playlists'] as List?)?.whereType<String>().toList() ?? const [],
+        useFilmScrapers: (json['use_film_scrapers'] as bool?) ?? true,
+        disabledFilmSources:
+            (json['disabled_film_sources'] as List?)?.whereType<String>().toList() ?? const [],
+        usePlaytorrio: (json['use_playtorrio'] as bool?) ?? true,
+        debridProvider: (json['debrid_provider'] as String?) ?? 'none',
+        debridKey: (json['debrid_key'] as String?) ?? '',
+        mdblistKey: (json['mdblist_key'] as String?) ?? '',
+        traktToken: (json['trakt_token'] as String?) ?? '',
+        traktClientId: (json['trakt_client_id'] as String?) ?? '',
+        simklToken: (json['simkl_token'] as String?) ?? '',
+        simklClientId: (json['simkl_client_id'] as String?) ?? '',
+        updateChannel: (json['update_channel'] as String?) ?? 'beta',
       );
 }
 
@@ -728,6 +796,92 @@ class AppState extends ChangeNotifier {
     _saveSettings();
   }
 
+  void setUseFilmScrapers(bool value) {
+    if (_settings.useFilmScrapers == value) return;
+    _settings = _settings.copyWith(useFilmScrapers: value);
+    _saveSettings();
+  }
+
+  void setUsePlaytorrio(bool value) {
+    if (_settings.usePlaytorrio == value) return;
+    _settings = _settings.copyWith(usePlaytorrio: value);
+    _saveSettings();
+  }
+
+  /// Enables or disables one of the bundled film scraper sources.
+  void setFilmSourceEnabled(String id, bool enabled) {
+    final disabled = _settings.disabledFilmSources.toSet();
+    if (enabled) {
+      disabled.remove(id);
+    } else {
+      disabled.add(id);
+    }
+    _settings = _settings.copyWith(disabledFilmSources: disabled.toList()..sort());
+    _saveSettings();
+  }
+
+  void setDebrid(String provider, String apiKey) {
+    _settings = _settings.copyWith(debridProvider: provider, debridKey: apiKey.trim());
+    _saveSettings();
+  }
+
+  void setMdblistKey(String key) {
+    _settings = _settings.copyWith(mdblistKey: key.trim());
+    _saveSettings();
+  }
+
+  void setSyncSettings({
+    String? traktToken,
+    String? traktClientId,
+    String? simklToken,
+    String? simklClientId,
+  }) {
+    _settings = _settings.copyWith(
+      traktToken: traktToken?.trim(),
+      traktClientId: traktClientId?.trim(),
+      simklToken: simklToken?.trim(),
+      simklClientId: simklClientId?.trim(),
+    );
+    _saveSettings();
+  }
+
+  void setUpdateChannel(String channel) {
+    final clean = channel == 'stable' ? 'stable' : 'beta';
+    if (_settings.updateChannel == clean) return;
+    _settings = _settings.copyWith(updateChannel: clean);
+    _saveSettings();
+  }
+
+  /// Re-reads everything from [SharedPreferences] after a backup import.
+  void reloadFromPrefs() {
+    final profiles = <ProfileInfo>[];
+    try {
+      final raw = _prefs.getString(_profilesKey);
+      if (raw != null) {
+        for (final entry in jsonDecode(raw) as List) {
+          if (entry is Map) {
+            final profile = ProfileInfo.tryFromJson(Map<String, dynamic>.from(entry));
+            if (profile != null) profiles.add(profile);
+          }
+        }
+      }
+    } catch (_) {
+      profiles.clear();
+    }
+    if (!profiles.any((profile) => profile.id == defaultProfileId)) {
+      profiles.insert(0, const ProfileInfo(id: defaultProfileId, name: 'Main', emoji: '🦉'));
+    }
+    _profiles
+      ..clear()
+      ..addAll(profiles);
+    var activeId = _prefs.getString(_activeProfileKey) ?? defaultProfileId;
+    if (!profiles.any((profile) => profile.id == activeId)) activeId = defaultProfileId;
+    _activeId = activeId;
+    _locked = profile.hasPin;
+    _loadProfileData();
+    notifyListeners();
+  }
+
   // ---- Watchlist -----------------------------------------------------------
 
   bool isInWatchlist(MediaItem item) => _watchlist.any((entry) => entry.key == item.key);
@@ -744,6 +898,18 @@ class AppState extends ChangeNotifier {
       added = true;
     }
     _prefs.setString(_key('watchlist'), jsonEncode(_watchlist.map((e) => e.toJson()).toList()));
+    final mdblistKey = _settings.mdblistKey.trim();
+    if (mdblistKey.isNotEmpty) {
+      // Mirror the toggle to MDBList best-effort; the local list is the source
+      // of truth and a failed mirror never blocks it.
+      MdbListService().syncWatchlist(
+        mdblistKey,
+        imdbId: item.imdbId,
+        tmdbId: item.id,
+        isMovie: item.type == MediaType.movie,
+        add: added,
+      ).ignore();
+    }
     notifyListeners();
     return added;
   }

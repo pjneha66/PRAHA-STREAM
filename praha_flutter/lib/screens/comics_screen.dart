@@ -11,6 +11,7 @@ import '../widgets/remote_image.dart';
 import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import 'comic_detail_screen.dart';
+import 'extra_reading_screen.dart';
 
 /// Comics — Comick's multi-source search (one NDJSON batch per upstream
 /// source), chapter lists and a vertical chapter reader.
@@ -110,6 +111,11 @@ class _ComicsScreenState extends State<ComicsScreen> {
                         Text('Comick · multi-source search and chapter reader', style: context.texts.bodySmall?.copyWith(color: colors.muted)),
                       ],
                     ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.local_library_rounded,
+                    tooltip: 'More comic sources',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const ExtraReadingScreen(kind: 'comic'))),
                   ),
                 ],
               ),

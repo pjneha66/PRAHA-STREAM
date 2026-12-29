@@ -4,6 +4,7 @@ import '../navigation.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import 'anime_screen.dart';
+import 'archive_reading_screen.dart';
 import 'audiobooks_screen.dart';
 import 'books_screen.dart';
 import 'comics_screen.dart';
@@ -11,6 +12,9 @@ import 'downloads_screen.dart';
 import 'cloudstream_screen.dart';
 import 'collections_screen.dart';
 import 'dub_studio_screen.dart';
+import 'epub_library_screen.dart';
+import 'extra_reading_screen.dart';
+import 'jellyfin_screen.dart';
 import 'calendar_screen.dart';
 import 'extensions_screen.dart';
 import 'hikari_screen.dart';
@@ -23,6 +27,7 @@ import 'radio_screen.dart';
 import 'settings_screen.dart';
 import 'telegram_screen.dart';
 import 'shorts_screen.dart';
+import 'youtube_flow_screen.dart';
 
 class _MoreEntry {
   final String title;
@@ -47,13 +52,19 @@ class MoreScreen extends StatelessWidget {
 
     final entries = <_MoreEntry>[
       _MoreEntry('Anime', 'AniList catalog · streams from addons', Icons.animation_rounded, (_) => const AnimeScreen()),
+      _MoreEntry('Flow', 'YouTube & Music · InnerTube + mirrors', Icons.smart_display_rounded, (_) => const YoutubeFlowScreen()),
+      _MoreEntry('Jellyfin', 'Your own media server library', Icons.dns_rounded, (_) => const JellyfinScreen()),
       _MoreEntry('Music', 'Audius free full tracks & queue player', Icons.music_note_rounded, (_) => const MusicScreen()),
       _MoreEntry('Audiobooks', 'LibriVox free audiobooks & chapter player', Icons.headphones_rounded, (_) => const AudiobooksScreen()),
       _MoreEntry('Radio', 'SomaFM & Radio Browser stations', Icons.radio_rounded, (_) => const RadioScreen()),
       _MoreEntry('Manga', 'MangaDex + 308 roster sites & readers', Icons.menu_book_rounded, (_) => const MangaScreen()),
+      _MoreEntry('More manga', 'WeebCentral · WEBTOON · Kotatsu', Icons.auto_stories_rounded, (_) => const ExtraReadingScreen(kind: 'manga')),
       _MoreEntry('Comics', 'Comick multi-source search & reader', Icons.collections_bookmark_rounded, (_) => const ComicsScreen()),
+      _MoreEntry('More comics', 'Sanka · WEBTOON · WeebCentral · MangaDex', Icons.local_library_rounded, (_) => const ExtraReadingScreen(kind: 'comic')),
       _MoreEntry('Novels', 'LNReader plugins in a JS sandbox', Icons.import_contacts_rounded, (_) => const NovelsScreen()),
       _MoreEntry('Books', 'Project Gutenberg classics & reader', Icons.auto_stories_rounded, (_) => const BooksScreen()),
+      _MoreEntry('Archive', 'Internet Archive & Open Library', Icons.account_balance_rounded, (_) => const ArchiveReadingScreen()),
+      _MoreEntry('EPUB library', 'Your .epub books kept on device', Icons.book_rounded, (_) => const EpubLibraryScreen()),
       _MoreEntry('Shorts', 'Short films from your addons', Icons.movie_creation_rounded, (_) => const ShortsScreen()),
       _MoreEntry('Calendar', 'Anime, film & series releases', Icons.calendar_month_rounded, (_) => const CalendarScreen()),
       _MoreEntry('Collections', 'Franchises, universes & TMDB collections', Icons.layers_rounded, (_) => const CollectionsScreen()),
@@ -117,7 +128,7 @@ class MoreScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Comics · Novels · all 308 manga sites · Downloads · Dub Studio · Profiles/PIN · CloudStream, Nuvio & Hikari extensions · TorrServer · Media3 & mpv playback',
+                  'Comics & extra manga sources · Novels · all 308 manga sites · EPUB & Internet Archive · Downloads · Dub Studio · Profiles/PIN · Flow/YouTube · Jellyfin · Debrid, 40 film scrapers, subtitles & intro skip · CloudStream, Nuvio & Hikari extensions · TorrServer · Media3 & mpv playback',
                   style: context.texts.bodySmall?.copyWith(color: colors.mutedDim, height: 1.5, fontSize: 11.5),
                 ),
               ],

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
@@ -9,6 +10,10 @@ import 'package:video_player/video_player.dart';
 import '../models/media_item.dart';
 import '../navigation.dart';
 import '../services/app_state.dart';
+import '../services/intro_service.dart';
+import '../services/player_extras.dart';
+import '../services/scrobble_service.dart';
+import '../services/subtitle_tools.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
@@ -24,6 +29,7 @@ class PlaybackSource {
   final MediaItem? media;
   final String? episodeLabel;
   final Map<String, String> headers;
+  final List<PlayerChapter> chapters;
 
   const PlaybackSource({
     required this.url,
@@ -33,6 +39,7 @@ class PlaybackSource {
     this.media,
     this.episodeLabel,
     this.headers = const {},
+    this.chapters = const [],
   });
 }
 
@@ -78,6 +85,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _lastSavedSecond = -1;
   Offset _doubleTapPosition = Offset.zero;
   AppState? _app;
+
+  // Subtitles (WebVTT/SRT overlay), delay and style.
+  List<SubtitleCue> _subtitleCues = const [];
+  String? _subtitleName;
+  String? _subtitleText;
+  int _subtitleCursor = 0;
+  double _subtitleDelay = 0;
+  SubtitleStyle _subtitleStyle = defaultSubtitleStyle;
+  Timer? _subtitleTimer;
+
+  // IntroDB skip-intro and scrobbling.
+  List<IntroSegment> _introSegments = const [];
+  bool _introDismissed = false;
+  bool _scrobbled = false;
 
   PlaybackSource? get _source => widget.queue.isEmpty ? null : widget.queue[_index.clamp(0, widget.queue.length - 1)];
 
@@ -132,6 +153,118 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (duration <= 0) return;
     if (!mounted) return;
     _app?.saveProgress(media, position, duration, episodeLabel: source?.episodeLabel);
+    final fraction = position / duration;
+    final app = _app;
+    if (!_scrobbled && fraction >= 0.75 && app != null) {
+      _scrobbled = true;
+      ScrobbleService.scrobble(
+        media: media,
+        fraction: fraction,
+        episodeLabel: source?.episodeLabel,
+        settings: app.settings,
+      ).ignore();
+    }
+  }
+
+  Future<void> _loadIntro(PlaybackSource source) async {
+    _introSegments = const [];
+    _introDismissed = false;
+    _scrobbled = false;
+    final media = source.media;
+    if (media == null) return;
+    var season = 0;
+    var episode = 0;
+    final label = source.episodeLabel ?? '';
+    final match = RegExp(r'S(\d+).*?E(\d+)', caseSensitive: false).firstMatch(label);
+    if (match != null) {
+      season = int.tryParse(match.group(1)!) ?? 0;
+      episode = int.tryParse(match.group(2)!) ?? 0;
+    }
+    final imdbId = media.imdbId ?? (media.stremioId.startsWith('tt') ? media.stremioId : null);
+    if (imdbId == null || season <= 0 || episode <= 0) return;
+    final intro = IntroService();
+    try {
+      final segments = await intro.fetchSegments(imdbId: imdbId, season: season, episode: episode);
+      if (mounted) setState(() => _introSegments = segments);
+    } finally {
+      intro.dispose();
+    }
+  }
+
+  void _startSubtitleTimer() {
+    _subtitleTimer?.cancel();
+    if (_subtitleCues.isEmpty) {
+      _subtitleText = null;
+      return;
+    }
+    _subtitleTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      final controller = _controller;
+      if (controller == null || !controller.value.isInitialized) return;
+      final positionMs = controller.value.position.inMilliseconds - (_subtitleDelay * 1000).round();
+      String? next;
+      if (positionMs >= 0) {
+        // Cues are sorted; keep a cursor near the current position.
+        if (_subtitleCursor >= _subtitleCues.length) _subtitleCursor = 0;
+        while (_subtitleCursor < _subtitleCues.length && _subtitleCues[_subtitleCursor].startMs > positionMs) {
+          _subtitleCursor = 0;
+          break;
+        }
+        for (var i = 0; i < _subtitleCues.length; i++) {
+          final cue = _subtitleCues[i];
+          if (cue.endMs <= positionMs) continue;
+          if (cue.startMs > positionMs) break;
+          next = cue.text;
+          break;
+        }
+      }
+      if (next != _subtitleText && mounted) setState(() => _subtitleText = next);
+    });
+  }
+
+  Future<void> _loadSubtitleFromInput(String input) async {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      String content;
+      String name;
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        final response = await http.get(Uri.parse(trimmed)).timeout(const Duration(seconds: 20));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw Exception('HTTP ${response.statusCode}');
+        }
+        content = decodeSubtitleBytes(response.bodyBytes);
+        final segments = Uri.parse(trimmed).pathSegments;
+        name = segments.isEmpty ? 'Subtitle' : segments.last;
+      } else {
+        content = trimmed;
+        name = 'Subtitle';
+      }
+      final cues = parseSubtitleCues(content);
+      if (cues.isEmpty) {
+        _showNotice('No subtitle cues were found in that file.');
+        return;
+      }
+      setState(() {
+        _subtitleCues = cues;
+        _subtitleName = name;
+        _subtitleDelay = 0;
+        _subtitleCursor = 0;
+        _subtitleText = null;
+      });
+      _startSubtitleTimer();
+      _pulseControls();
+    } catch (error) {
+      _showNotice('Subtitle could not be loaded: $error');
+    }
+  }
+
+  void _clearSubtitle() {
+    _subtitleTimer?.cancel();
+    setState(() {
+      _subtitleCues = const [];
+      _subtitleName = null;
+      _subtitleText = null;
+    });
   }
 
   Future<void> _init() async {
@@ -198,6 +331,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!mounted || _controller != controller) return;
       setState(() => _initializing = false);
       _scheduleHide();
+      _loadIntro(source);
     } catch (error) {
       if (!mounted || _controller != controller) return;
       _fail(errorMessage: 'This source could not be played.');
@@ -371,6 +505,306 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _pulseControls();
   }
 
+  Future<void> _openSubtitleSheet() async {
+    _hideTimer?.cancel();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final colors = sheetContext.praha;
+        return StatefulBuilder(builder: (context, setSheet) {
+          void refresh([VoidCallback? change]) {
+            change?.call();
+            setSheet(() {});
+            if (mounted) setState(() {});
+            _startSubtitleTimer();
+          }
+
+          final style = clampSubtitleStyle(_subtitleStyle);
+          return SafeArea(
+            top: false,
+            child: Container(
+              margin: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              decoration: BoxDecoration(
+                color: colors.surfaceHigh,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: colors.lineStrong),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _subtitleCues.isEmpty ? 'Subtitles' : 'Subtitles · ${_subtitleName ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.texts.titleMedium,
+                          ),
+                        ),
+                        if (_subtitleCues.isNotEmpty)
+                          TextButton(
+                            onPressed: () {
+                              _clearSubtitle();
+                              refresh();
+                            },
+                            child: const Text('Remove'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        GradientButton(
+                          label: _subtitleCues.isEmpty ? 'Add subtitle' : 'Load another',
+                          icon: Icons.subtitles_rounded,
+                          height: 38,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            _promptSubtitle();
+                          },
+                        ),
+                        if (_subtitleCues.isNotEmpty && _subtitleText == null)
+                          AuroraChip(
+                            label: 'Resync now',
+                            selected: false,
+                            onTap: () => refresh(),
+                          ),
+                      ],
+                    ),
+                    if (_subtitleCues.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text('Sync · ${formatSubtitleDelay(_subtitleDelay)}', style: context.texts.labelMedium),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          GlassIconButton(
+                            icon: Icons.remove_rounded,
+                            size: 38,
+                            iconSize: 17,
+                            tooltip: 'Earlier',
+                            onTap: () => refresh(() => _subtitleDelay = stepSubtitleDelay(_subtitleDelay, -1)),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(formatSubtitleDelay(_subtitleDelay), style: context.texts.titleSmall),
+                          const SizedBox(width: 8),
+                          GlassIconButton(
+                            icon: Icons.add_rounded,
+                            size: 38,
+                            iconSize: 17,
+                            tooltip: 'Later',
+                            onTap: () => refresh(() => _subtitleDelay = stepSubtitleDelay(_subtitleDelay, 1)),
+                          ),
+                          const Spacer(),
+                          AuroraChip(label: 'Reset', selected: false, onTap: () => refresh(() => _subtitleDelay = 0)),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text('Style', style: context.texts.labelMedium),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          AuroraChip(
+                            label: 'A-',
+                            selected: false,
+                            onTap: () => refresh(() => _subtitleStyle = clampSubtitleStyle(style.copyWith(fontSize: style.fontSize - 2))),
+                          ),
+                          const SizedBox(width: 6),
+                          Text('${style.fontSize.round()} pt', style: context.texts.labelMedium),
+                          const SizedBox(width: 6),
+                          AuroraChip(
+                            label: 'A+',
+                            selected: false,
+                            onTap: () => refresh(() => _subtitleStyle = clampSubtitleStyle(style.copyWith(fontSize: style.fontSize + 2))),
+                          ),
+                          const SizedBox(width: 10),
+                          AuroraChip(
+                            label: 'Bold',
+                            selected: style.bold,
+                            onTap: () => refresh(() => _subtitleStyle = clampSubtitleStyle(style.copyWith(bold: !style.bold))),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final level in const [0.0, 0.3, 0.6, 0.9])
+                            AuroraChip(
+                              label: 'Box ${(level * 100).round()}%',
+                              selected: (style.background - level).abs() < 0.05,
+                              onTap: () => refresh(() => _subtitleStyle = clampSubtitleStyle(style.copyWith(background: level))),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Text(
+                      'Load an SRT, VTT or ASS file by URL, or paste its text. Subtitles are drawn over the video and stay for every source in this session.',
+                      style: context.texts.bodySmall?.copyWith(color: colors.muted, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        });
+      },
+    );
+    _pulseControls();
+  }
+
+  Future<void> _promptSubtitle() async {
+    final controller = TextEditingController();
+    final input = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final colors = context.praha;
+        return Dialog(
+          backgroundColor: colors.surfaceHigh,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: colors.lineStrong)),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Add subtitle', style: context.texts.titleLarge),
+                const SizedBox(height: 6),
+                Text('Paste a subtitle URL or the file’s text.', style: context.texts.bodySmall),
+                const SizedBox(height: 12),
+                Container(
+                  decoration: BoxDecoration(
+                    color: colors.bgSoft,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.lineStrong),
+                  ),
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    maxLines: 4,
+                    style: context.texts.bodyMedium?.copyWith(fontSize: 13),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.all(12),
+                      hintText: 'https://…/subs.srt or 1\\n00:00:01,000 --> …',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+                    const SizedBox(width: 8),
+                    GradientButton(
+                      label: 'Load',
+                      height: 40,
+                      onTap: () => Navigator.of(context).pop(controller.text),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    controller.dispose();
+    if (input != null && input.trim().isNotEmpty) await _loadSubtitleFromInput(input);
+  }
+
+  Widget _buildSubtitleOverlay() {
+    final text = _subtitleText;
+    if (text == null) return const SizedBox.shrink();
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final style = clampSubtitleStyle(_subtitleStyle);
+    final fontPx = (style.fontSize * screenHeight / 1080).clamp(11.0, 64.0);
+    final outline = (style.borderSize * screenHeight / 1080 * 1.8).clamp(0.0, 8.0);
+    return IgnorePointer(
+      child: Align(
+        alignment: const Alignment(0, 0.74),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 36),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: style.background),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: fontPx,
+                fontWeight: style.bold ? FontWeight.w800 : FontWeight.w600,
+                height: 1.2,
+                shadows: outline > 0
+                    ? [Shadow(color: Colors.black, blurRadius: outline, offset: Offset(0, outline / 2))]
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildSkipIntro() {
+    final controller = _controller;
+    if (_introSegments.isEmpty || _introDismissed || controller == null || !controller.value.isInitialized) {
+      return null;
+    }
+    final position = controller.value.position.inMilliseconds / 1000;
+    IntroSegment? active;
+    for (final segment in _introSegments) {
+      if (position >= segment.start && position < segment.end) active = segment;
+    }
+    if (active == null) return null;
+    final segment = active;
+    return Align(
+      alignment: Alignment.topRight,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 62, right: 16),
+          child: Pressable(
+            scale: 0.94,
+            onTap: () async {
+              setState(() => _introDismissed = true);
+              await controller.seekTo(Duration(milliseconds: (segment.end * 1000).round()));
+              _pulseControls();
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.skip_next_rounded, color: Colors.white, size: 17),
+                  const SizedBox(width: 6),
+                  Text(segment.label, style: context.texts.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _persistProgressIfPossible();
@@ -378,6 +812,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _noticeTimer?.cancel();
     _flashTimer?.cancel();
     _volumeHudTimer?.cancel();
+    _subtitleTimer?.cancel();
     final controller = _controller;
     _controller = null;
     if (controller != null) {
@@ -423,6 +858,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
               if (_initializing) const Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
               if (_error != null && !_initializing) _buildError(colors),
+              if (_subtitleText != null && !_initializing && _error == null) _buildSubtitleOverlay(),
+              if (_error == null) ?_buildSkipIntro(),
               if (_flash != null) _buildFlash(constraints),
               if (_volumeHud) _buildVolumeHud(colors),
               if (_notice != null) _buildNotice(colors),
@@ -635,6 +1072,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                   const SizedBox(width: 8),
                 ],
+                GlassIconButton(
+                  icon: Icons.subtitles_rounded,
+                  size: 40,
+                  iconSize: 19,
+                  tooltip: _subtitleCues.isEmpty ? 'Add subtitle' : 'Subtitles',
+                  onTap: _openSubtitleSheet,
+                ),
+                const SizedBox(width: 8),
                 if (Platform.isAndroid && _source != null && RegExp(r'^https?://').hasMatch(_source!.url)) ...[
                   GlassIconButton(
                     icon: Icons.video_settings_rounded,
@@ -733,12 +1178,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   buffered: initialized && value.buffered.isNotEmpty ? value.buffered.last.end : Duration.zero,
                   accent: colors.accent,
                   accentAlt: colors.accentAlt,
+                  marks: chapterMarks(source?.chapters ?? const [], duration.inSeconds.toDouble()),
                   onSeek: (fraction) {
                     if (!initialized) return;
                     controller.seekTo(duration * fraction);
                     _pulseControls();
                   },
                 ),
+                if (source != null && source.chapters.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Builder(builder: (_) {
+                    final chapter = chapterAt(source.chapters, position.inSeconds.toDouble()).current;
+                    if (chapter == null) return const SizedBox.shrink();
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        chapter.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.texts.labelSmall?.copyWith(color: Colors.white70, fontSize: 10.5),
+                      ),
+                    );
+                  }),
+                ],
                 const SizedBox(height: 4),
                 Row(
                   children: [
@@ -780,6 +1242,7 @@ class _SeekBar extends StatelessWidget {
     required this.accent,
     required this.accentAlt,
     required this.onSeek,
+    this.marks = const [],
   });
 
   final Duration position;
@@ -788,6 +1251,7 @@ class _SeekBar extends StatelessWidget {
   final Color accent;
   final Color accentAlt;
   final ValueChanged<double> onSeek;
+  final List<ChapterMark> marks;
 
   @override
   Widget build(BuildContext context) {
@@ -836,6 +1300,18 @@ class _SeekBar extends StatelessWidget {
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
+                for (final mark in marks)
+                  Positioned(
+                    left: (width * mark.percent / 100).clamp(0.0, width - 2),
+                    child: Container(
+                      width: 2,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   left: (width - 14) * fraction,
                   child: Container(

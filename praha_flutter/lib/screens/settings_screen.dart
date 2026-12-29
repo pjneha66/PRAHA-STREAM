@@ -4,12 +4,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../navigation.dart';
 import '../services/app_state.dart';
+import '../services/debrid_service.dart';
 import '../services/tmdb_client.dart';
 import '../theme/praha_theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
 import 'extensions_screen.dart';
+import 'jellyfin_screen.dart';
 import 'profiles_screen.dart';
+import 'source_settings_screen.dart';
+import 'sync_backup_screen.dart';
 
 /// Settings: TMDB key, accent palette, motion, extensions, live TV playlists
 /// and the about block.
@@ -415,6 +419,15 @@ class SettingsScreen extends StatelessWidget {
               child: Column(
                 children: [
                   _LinkRow(
+                    icon: Icons.tune_rounded,
+                    title: 'Scrapers & debrid',
+                    subtitle: app.settings.useFilmScrapers
+                        ? 'Film scrapers on · ${debridLabel(app.settings.debridProvider)}'
+                        : 'Film scrapers off · ${debridLabel(app.settings.debridProvider)}',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const SourceSettingsScreen())),
+                  ),
+                  Divider(color: colors.line, height: 1, indent: 62),
+                  _LinkRow(
                     icon: Icons.extension_rounded,
                     title: 'Extensions',
                     subtitle: app.addons.isEmpty
@@ -432,6 +445,20 @@ class SettingsScreen extends StatelessWidget {
                         ? 'No M3U playlist added'
                         : '${app.playlists.length} playlist${app.playlists.length == 1 ? '' : 's'}',
                     onTap: onOpenLiveTv,
+                  ),
+                  Divider(color: colors.line, height: 1, indent: 62),
+                  _LinkRow(
+                    icon: Icons.dns_rounded,
+                    title: 'Jellyfin server',
+                    subtitle: 'Sign in and play your own library',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const JellyfinScreen())),
+                  ),
+                  Divider(color: colors.line, height: 1, indent: 62),
+                  _LinkRow(
+                    icon: Icons.sync_rounded,
+                    title: 'Sync & backup',
+                    subtitle: 'MDBList, Trakt, Simkl, backups, updates',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const SyncBackupScreen())),
                   ),
                 ],
               ),

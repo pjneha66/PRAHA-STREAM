@@ -16,6 +16,7 @@ import '../widgets/reveal.dart';
 import '../widgets/shimmer.dart';
 import 'manga_detail_screen.dart';
 import 'site_manga_detail_screen.dart';
+import 'extra_reading_screen.dart';
 
 /// Manga — MangaDex's public catalog by default, plus the whole VyseTV roster
 /// of 308 sites through the ported parser engines (Madara, MangaThemesia,
@@ -234,6 +235,11 @@ class _MangaScreenState extends State<MangaScreen> {
                         ),
                       ],
                     ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.auto_stories_rounded,
+                    tooltip: 'More manga sources',
+                    onTap: () => Navigator.of(context).push(prahaRoute(const ExtraReadingScreen(kind: 'manga'))),
                   ),
                 ],
               ),

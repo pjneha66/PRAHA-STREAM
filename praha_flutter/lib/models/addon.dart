@@ -128,6 +128,18 @@ class StreamSource {
   final String? infoHash;
   final Map<String, String> headers;
 
+  /// Scraper metadata (VyseTV film sources, PlayTorrio, embeds): resolution,
+  /// format, seeders, file size, spoken language and the priority stage.
+  final String? quality;
+  final String? format;
+  final int? seeders;
+  final String? size;
+  final String? language;
+
+  /// `scraper`, `debrid`, `torrserver`, `nuvio`, `stremio`, `playtorrio`,
+  /// `iptv` or `embed` — decides the source list's ranking stage.
+  final String? sourceType;
+
   const StreamSource({
     required this.addonName,
     required this.addonId,
@@ -137,7 +149,45 @@ class StreamSource {
     this.url,
     this.infoHash,
     this.headers = const {},
+    this.quality,
+    this.format,
+    this.seeders,
+    this.size,
+    this.language,
+    this.sourceType,
   });
+
+  /// Maps one scraper/PlayTorrio stream JSON object to a stream source.
+  static StreamSource? tryFromEngineJson(Map<String, dynamic> json) {
+    final url = (json['url'] ?? '').toString().trim();
+    final infoHash = (json['infoHash'] ?? '').toString().trim();
+    if (url.isEmpty && infoHash.isEmpty) return null;
+    final sourceName = (json['sourceName'] ?? json['provider'] ?? 'Stream').toString();
+    final title = (json['title'] ?? '').toString();
+    final headers = <String, String>{};
+    final rawHeaders = json['headers'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((key, value) {
+        if (key != null && value != null) headers['$key'] = '$value';
+      });
+    }
+    return StreamSource(
+      addonName: sourceName,
+      addonId: (json['id'] ?? sourceName).toString(),
+      name: title,
+      title: title,
+      description: (json['description'] as String?) ?? (json['size'] as String?),
+      url: url.isEmpty ? null : url,
+      infoHash: infoHash.isEmpty ? null : infoHash,
+      headers: headers,
+      quality: json['quality'] as String?,
+      format: json['format'] as String?,
+      seeders: (json['seeders'] as num?)?.toInt(),
+      size: json['size'] as String?,
+      language: json['language'] as String?,
+      sourceType: (json['sourceType'] as String?) ?? 'scraper',
+    );
+  }
 
   bool get playable => url != null && url!.trim().isNotEmpty;
 
@@ -150,7 +200,15 @@ class StreamSource {
   }
 
   /// Everything a ranking heuristic may inspect, joined once.
-  String get analysisText => [name ?? '', title ?? '', description ?? ''].join(' ').toLowerCase();
+  String get analysisText => [
+        name ?? '',
+        title ?? '',
+        description ?? '',
+        quality ?? '',
+        size ?? '',
+        language ?? '',
+        if (seeders != null) '👤 $seeders',
+      ].join(' ').toLowerCase();
 }
 
 /// A channel parsed from an M3U playlist or an Xtream portal.

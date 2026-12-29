@@ -130,6 +130,53 @@ class JsSandbox {
       throw JsSandboxException(_trim(eval.stringResult));
     }
 
+    return _drive(timeout);
+  }
+
+  /// Evaluates a script once outside any plugin wrapper — the engine bundle
+  /// (`assets/js/engines.js`) installs `globalThis.__PRAHA_ENGINES`.
+  Future<void> loadScript(String code) async {
+    if (_closed) throw const JsSandboxException('The sandbox is closed.');
+    final result = _runtime.evaluate(code);
+    if (result.isError) {
+      throw JsSandboxException(_trim('The engine bundle could not start: ${result.stringResult}'));
+    }
+  }
+
+  /// Calls a function on `globalThis.__PRAHA_ENGINES` with JSON arguments.
+  Future<Object?> invoke(
+    String name,
+    List<Object?> args, {
+    Map<String, Object?> storage = const {},
+    Duration timeout = const Duration(seconds: 45),
+  }) async {
+    if (_closed) throw const JsSandboxException('The sandbox is closed.');
+    if (!RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$').hasMatch(name)) {
+      throw JsSandboxException('Invalid engine function: $name');
+    }
+    _requests.clear();
+    logs.clear();
+    _runtime.evaluate('''
+      globalThis.__done = false;
+      globalThis.__error = null;
+      globalThis.__resultValue = null;
+      globalThis.__storageIn = ${jsonEncode(storage)};
+      __resetStorage(globalThis.__storageIn);
+      globalThis.__logs = [];
+      (function(){
+        try {
+          var fn = globalThis.__PRAHA_ENGINES && globalThis.__PRAHA_ENGINES[${jsonEncode(name)}];
+          if (typeof fn !== "function") { globalThis.__error = "This engine has no $name()."; globalThis.__done = true; return; }
+          Promise.resolve().then(function(){ return fn.apply(null, ${jsonEncode(args)}); })
+            .then(function(v){ globalThis.__resultValue = v === undefined ? null : v; globalThis.__done = true; },
+                  function(e){ globalThis.__error = String(e && e.message || e); globalThis.__done = true; });
+        } catch (e) { globalThis.__error = String(e && e.stack || e); globalThis.__done = true; }
+      })();
+    ''');
+    return _drive(timeout);
+  }
+
+  Future<Object?> _drive(Duration timeout) async {
     final deadline = DateTime.now().add(timeout);
     while (true) {
       _runtime.executePendingJob();
@@ -382,6 +429,104 @@ class JsSandbox {
   var g = globalThis;
   g.window = g; g.global = g; g.self = g;
   g.__logs = [];
+  g.__PRAHA_ENV__ = { DEV: false, MODE: 'production' };
+  g.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36' };
+  g.DOMException = function(message, name) { this.message = String(message == null ? '' : message); this.name = String(name || 'Error'); };
+  g.AbortController = function() {
+    var signal = { aborted: false, addEventListener: function(){}, removeEventListener: function(){} };
+    this.signal = signal;
+    this.abort = function(){ signal.aborted = true; };
+  };
+  g.confirm = function(){ return true; };
+
+  // ── URL / URLSearchParams (the scrapers build and inspect URLs) ──
+  function __encParam(v) {
+    return encodeURIComponent(String(v)).replace(/%20/g, '+')
+      .replace(/[!'()*]/g, function(c){ return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
+  }
+  function URLSearchParamsShim(init) {
+    this._list = [];
+    if (init) {
+      if (typeof init === 'string') {
+        var s = init.charAt(0) === '?' ? init.slice(1) : init;
+        var dec = function(x){ try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } };
+        if (s) s.split('&').forEach(function(pair) {
+          if (!pair) return;
+          var i = pair.indexOf('=');
+          this._list.push([dec(i >= 0 ? pair.slice(0, i) : pair), dec(i >= 0 ? pair.slice(i + 1) : '')]);
+        }, this);
+      } else if (Array.isArray(init)) {
+        init.forEach(function(p){ if (p && p.length >= 2) this._list.push([String(p[0]), String(p[1])]); }, this);
+      } else if (typeof init === 'object') {
+        Object.keys(init).forEach(function(k){ if (init[k] !== undefined && init[k] !== null) this._list.push([String(k), String(init[k])]); }, this);
+      }
+    }
+  }
+  URLSearchParamsShim.prototype = {
+    append: function(k, v) { this._list.push([String(k), String(v)]); },
+    set: function(k, v) { this.delete(k); this.append(k, v); },
+    get: function(k) { for (var i = 0; i < this._list.length; i++) if (this._list[i][0] === String(k)) return this._list[i][1]; return null; },
+    getAll: function(k) { return this._list.filter(function(p){ return p[0] === String(k); }).map(function(p){ return p[1]; }); },
+    has: function(k) { return this._list.some(function(p){ return p[0] === String(k); }); },
+    delete: function(k) { this._list = this._list.filter(function(p){ return p[0] !== String(k); }); },
+    forEach: function(cb) { var self = this; this._list.forEach(function(p){ cb(p[1], p[0], self); }); },
+    keys: function() { return this._list.map(function(p){ return p[0]; }); },
+    values: function() { return this._list.map(function(p){ return p[1]; }); },
+    entries: function() { return this._list.slice(); },
+    toString: function() { return this._list.map(function(p){ return __encParam(p[0]) + '=' + __encParam(p[1]); }).join('&'); }
+  };
+  g.URLSearchParams = URLSearchParamsShim;
+
+  function URLShim(input, base) {
+    var raw = String(input == null ? '' : input);
+    if (base !== undefined && base !== null && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+      var b = base instanceof URLShim ? base : new URLShim(String(base));
+      if (raw.charAt(0) === '/' && raw.charAt(1) === '/') raw = b.protocol + raw;
+      else if (raw.charAt(0) === '/') raw = b.origin + raw;
+      else if (raw.charAt(0) === '?') raw = b.origin + b.pathname + raw;
+      else if (raw.charAt(0) === '#') raw = b.origin + b.pathname + b.search + raw;
+      else raw = b.origin + b.pathname.replace(/[^\/]*$/, '') + raw;
+    }
+    var m = /^([a-zA-Z][a-zA-Z0-9+.-]*:)(?:\/\/([^\/?#]*))?([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(raw);
+    if (!m) throw new TypeError('Invalid URL: ' + raw);
+    var auth = m[2] || '';
+    var at = auth.lastIndexOf('@');
+    var userinfo = at >= 0 ? auth.slice(0, at) : '';
+    var hostport = at >= 0 ? auth.slice(at + 1) : auth;
+    var colon = hostport.lastIndexOf(':');
+    var hasPort = colon > -1 && /^\d*$/.test(hostport.slice(colon + 1)) && hostport.indexOf(']') < colon;
+    var ci = userinfo.indexOf(':');
+    this.protocol = m[1].toLowerCase();
+    this.username = ci >= 0 ? userinfo.slice(0, ci) : userinfo;
+    this.password = ci >= 0 ? userinfo.slice(ci + 1) : '';
+    this.hostname = hasPort ? hostport.slice(0, colon) : hostport;
+    this.port = hasPort ? hostport.slice(colon + 1) : '';
+    this.host = this.hostname + (this.port ? ':' + this.port : '');
+    this.pathname = m[3] || (auth ? '/' : '');
+    this.hash = m[5] || '';
+    this._sp = new URLSearchParamsShim(m[4] || '');
+    Object.defineProperty(this, 'search', {
+      get: function(){ var s = this._sp.toString(); return s ? '?' + s : ''; },
+      set: function(v){ this._sp = new URLSearchParamsShim(String(v || '')); }
+    });
+  }
+  Object.defineProperty(URLShim.prototype, 'searchParams', { get: function(){ return this._sp; } });
+  Object.defineProperty(URLShim.prototype, 'origin', { get: function(){ return this.protocol + '//' + this.host; } });
+  Object.defineProperty(URLShim.prototype, 'href', {
+    get: function(){ return this.toString(); },
+    set: function(v) {
+      var u = new URLShim(v);
+      this.protocol = u.protocol; this.username = u.username; this.password = u.password;
+      this.hostname = u.hostname; this.port = u.port; this.host = u.host;
+      this.pathname = u.pathname; this.hash = u.hash; this._sp = u._sp;
+    }
+  });
+  URLShim.prototype.toString = function() {
+    var auth = this.username ? this.username + (this.password ? ':' + this.password : '') + '@' : '';
+    var s = this._sp.toString();
+    return this.protocol + '//' + auth + this.host + this.pathname + (s ? '?' + s : '') + (this.hash || '');
+  };
+  g.URL = URLShim;
 
   function fmt(v) {
     if (typeof v === 'string') return v;
@@ -396,8 +541,15 @@ class JsSandbox {
   };
 
   var __timers = [];
-  g.setTimeout = function(fn, ms) { __timers.push(fn); return __timers.length; };
-  g.clearTimeout = function() {};
+  var __timerSeq = 0;
+  g.setTimeout = function(fn, ms) {
+    var id = ++__timerSeq;
+    __timers.push({ id: id, fn: fn, at: Date.now() + Math.max(0, Number(ms) || 0), cancelled: false });
+    return id;
+  };
+  g.clearTimeout = function(id) {
+    __timers.forEach(function(timer) { if (timer.id === id) timer.cancelled = true; });
+  };
   g.setInterval = function() { return 0; };
   g.clearInterval = function() {};
 
@@ -532,6 +684,12 @@ class JsSandbox {
     Object.keys(g.__storageMap).forEach(function(k){ out[k] = g.__storageMap[k]; });
     return out;
   };
+  g.localStorage = {
+    getItem: function(k) { var v = g.__storageMap[String(k)]; return v === undefined ? null : (typeof v === 'string' ? v : JSON.stringify(v)); },
+    setItem: function(k, v) { g.__storageMap[String(k)] = String(v); },
+    removeItem: function(k) { delete g.__storageMap[String(k)]; },
+    clear: function() { g.__storageMap = {}; }
+  };
   var __store = {
     set: function(key, value) {
       try { if (JSON.stringify(value === undefined ? null : value) === undefined) return; } catch (e) { return; }
@@ -616,12 +774,18 @@ class JsSandbox {
       .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
   };
-  // Run queued timers after the current job, so plugins that await a sleep work.
+  // Run timers whose delay has elapsed, so plugins and scrapers that await a
+  // sleep or race a timeout keep their timing.
   g.__drainTimers = function() {
-    var pending = __timers;
-    __timers = [];
-    pending.forEach(function(fn) { try { fn(); } catch (e) {} });
-    return pending.length;
+    var now = Date.now();
+    var due = [];
+    __timers = __timers.filter(function(timer) {
+      if (timer.cancelled) return false;
+      if (timer.at <= now) { due.push(timer.fn); return false; }
+      return true;
+    });
+    due.forEach(function(fn) { try { fn(); } catch (e) {} });
+    return due.length;
   };
 })();
 ''';

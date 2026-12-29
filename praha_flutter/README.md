@@ -1,15 +1,40 @@
-# PRAHA STREAM — Flutter (v3.7.0, preview)
+# PRAHA STREAM — Flutter (v3.8.0, preview)
 
 A fresh, Flutter-only rewrite of PRAHA STREAM's interface: the **Aurora** UI.
 Same app id (`com.praha.stream`) and version code higher than 2.11.59, so a
 build signed with the release key installs straight over the old Capacitor app.
 
-> **Status: preview (GitHub pre-release).** This codebase covers more of the full
-> app with every release, but is not at parity yet. The complete PRAHA STREAM is
+> **Status: preview (GitHub pre-release).** The complete PRAHA STREAM is
 > **v2.11.59** at the repository root (`App.tsx`, `components/`, `services/`,
-> `android/`) — nothing there was removed.
-> Every feature on the port list is now in this preview; the full 2.11.59 app
-> above stays the default download and update target while this one stabilises.
+> `android/`) — nothing there was removed, and it stays the default download
+> and update target while this preview stabilises.
+>
+> Ported in 3.8.0: **everything else on the port list.** The React app's scraper
+> engines are bundled verbatim into `assets/js/engines.js` and run in the QuickJS
+> sandbox: all **41 VyseTV film/TV scrapers** (Knaben, Movy, VidLink, VidCore,
+> CineBros, Torrentio, the anime sources and the rest, with TMDB/IMDb lookup and
+> per-source switches) and the nine **PlayTorrio embed scrapers**. Sources are
+> ranked by the React app's priority chain (scrapers → debrid → TorrServer →
+> Nuvio → Stremio → PlayTorrio → embeds) and the **debrid** resolvers
+> (Real-Debrid, AllDebrid, TorBox, Premiumize) turn cached torrents into direct
+> links with a 6-hour link cache before TorrServer is asked. **20 embed
+> providers** open in an in-app WebView player. **Flow** brings the YouTube /
+> YouTube Music tab (InnerTube home, search, channels, direct playback with
+> chapter marks, embed fallback, dislikes, sponsor segments, lyrics, related and
+> comments, with Piped/Invidious mirror fallback). **Jellyfin** signs in, lists
+> movies/series and episodes and plays them with your server token. **Comics &
+> manga sources** — Sanka Comic (BacaKomik, Komikindo, Shinigami, Kiryuu),
+> Comick's WEBTOON gateway, WEBTOON English, WeebCentral, MangaDex, Twokinds,
+> Pepper&Carrot and the Kotatsu providers (MangaKatana, MangaTellers, Guya
+> Cubari) — have a catalog/detail/reader flow linked from Comics and Manga.
+> **Books**: Internet Archive and Open Library search across the folkscanomy
+> collections, item files, and a local **EPUB library** (native file picker or
+> URL import, metadata/spine parsing, chapter reader). **Player extras**: load
+> SRT/VTT/ASS subtitles as an overlay with ±0.1 s sync delay and font/bold/box
+> styling, chapter marks with current-chapter labels, IntroDB "Skip Intro",
+> and Trakt/Simkl scrobbling at 75 % watched. **MDBList** ratings and watchlist
+> mirroring, **JSON backup/restore** of every profile and its data, and an
+> in-app **update check** against the Flutter release train (beta/stable).
 >
 > Ported in 3.7.0: the **native mpv engine** — libmpv from the same mpv-android
 > AAR the full app ships, hosted in a Flutter platform view with the same
@@ -84,7 +109,7 @@ build signed with the release key installs straight over the old Capacitor app.
 > in release order); and **Telegram** (public t.me channel video previews with
 > saved channels, Load older and in-app playback).
 
-## What is in 3.7.0
+## What is in 3.8.0
 
 - **Aurora UI** — obsidian base, animated aurora glow, glass cards, Manrope
   typography, springy press feedback, staggered reveals, hero transitions and a
@@ -118,12 +143,14 @@ build signed with the release key installs straight over the old Capacitor app.
 - **Settings** — TMDB key (v3 key or v4 read token, validated before saving),
   accent palette, reduce motion, extensions, playlists, about.
 
-## Still on the roadmap from FlockPlay / PrahaPlay
+## Port notes
 
-Torrent/debrid engine, Manga/Novels/Books/Comics readers, YouTube/Tube tab,
-music player, profiles, trackers (Trakt/Simkl/AniList), subtitle styling and
-downloads. The architecture (pure services + ChangeNotifier state) leaves room
-for each of them.
+The port list is complete: film/PlayTorrio scrapers and debrid, embeds, Flow,
+Jellyfin, every comic/manga/novel/book/EPUB/Archive source, subtitles and
+player extras, sync/backup/updates, CloudStream/Hikari/Nuvio, Dub Studio,
+profiles/PIN, Downloads, TorrServer, Media3 and mpv. Native-only gaps left for a
+future pass: TDLib Telegram accounts, the DNS VPN/protected-embed activities and
+the Media3 plugin's audio processors.
 
 ## Build
 

@@ -103,17 +103,35 @@ StreamInsight analyzeStream(String text) {
   );
 }
 
-/// Ranks streams best-first while keeping the original order for ties.
+const Map<String, int> _stagePriority = {
+  'scraper': 0,
+  'debrid': 1,
+  'torrserver': 2,
+  'nuvio': 3,
+  'stremio': 4,
+  'playtorrio': 5,
+  'iptv': 6,
+  'embed': 7,
+};
+
+int _stageOf(StreamSource stream) => _stagePriority[stream.sourceType ?? 'stremio'] ?? 4;
+
+/// Ranks streams best-first: the source-priority stage first (VyseTV scrapers →
+/// debrid → TorrServer → Nuvio → Stremio addons → PlayTorrio → IPTV → embeds),
+/// then the quality/seeder/size score inside each stage, keeping the original
+/// order for ties.
 List<StreamSource> rankStreams(List<StreamSource> streams) {
-  final indexed = <({int index, StreamSource stream, int score})>[];
+  final indexed = <({int index, StreamSource stream, int score, int stage})>[];
   for (var i = 0; i < streams.length; i++) {
     final stream = streams[i];
     var score = analyzeStream(stream.analysisText).score;
     // A playable URL beats an infoHash-only stream: one plays right now.
     if (stream.playable) score += 30;
-    indexed.add((index: i, stream: stream, score: score));
+    indexed.add((index: i, stream: stream, score: score, stage: _stageOf(stream)));
   }
   indexed.sort((a, b) {
+    final byStage = a.stage.compareTo(b.stage);
+    if (byStage != 0) return byStage;
     final byScore = b.score.compareTo(a.score);
     if (byScore != 0) return byScore;
     return a.index.compareTo(b.index);

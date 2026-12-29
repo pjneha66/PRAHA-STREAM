@@ -182,6 +182,7 @@ class AddonClient {
         url: (url == null || url.isEmpty) ? null : url,
         infoHash: (infoHash == null || infoHash.isEmpty) ? null : infoHash,
         headers: headers,
+        sourceType: 'stremio',
       ));
     }
     return streams;

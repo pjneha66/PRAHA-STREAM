@@ -480,6 +480,7 @@ class NuvioService {
         url: playableUrl ?? (infoHash.isEmpty ? (url.isNotEmpty ? url : null) : null),
         infoHash: infoHash.isEmpty ? null : infoHash,
         headers: headers,
+        sourceType: 'nuvio',
       ));
     }
     return out;
